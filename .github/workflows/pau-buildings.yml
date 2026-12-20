@@ -27,7 +27,7 @@ jobs:
 
           south, west, north, east = 43.2956, -0.3762, 43.3656, -0.2762
           bbox = f"{south},{west},{north},{east}"
-          query = f'[out:json][timeout:120];(way["building"]({bbox});way["leisure"~"^(park|garden)$"]({bbox});way["natural"="water"]({bbox}););out geom;'
+          query = f'[out:json][timeout:120];(way["building"]({bbox});way["leisure"~"^(park|garden)$"]({bbox});way["natural"="water"]({bbox});way["landuse"~"^(forest|grass|meadow|orchard|vineyard|allotments)$"]({bbox});way["natural"~"^(wood|scrub|heath|grassland|tree_row)$"]({bbox});way["barrier"="hedge"]({bbox});node["natural"="tree"]({bbox}););out body geom;'
           endpoints = [
               "https://overpass-api.de/api/interpreter",
               "https://overpass.kumi.systems/api/interpreter",
@@ -42,20 +42,20 @@ jobs:
                   }, method="POST")
                   with urlopen(req, timeout=180) as response:
                       data = json.loads(response.read().decode("utf-8"))
-                  elements = [e for e in data.get("elements", []) if e.get("type") == "way" and len(e.get("geometry", [])) >= 3]
+                  elements = [e for e in data.get("elements", []) if (e.get("type") == "node" and e.get("tags", {}).get("natural") == "tree") or (e.get("type") == "way" and len(e.get("geometry", [])) >= 2)]
                   buildings = [e for e in elements if e.get("tags", {}).get("building")]
                   if len(buildings) < 100:
                       raise RuntimeError(f"Only {len(buildings)} building ways returned")
                   output = {
                       "version": 0.6,
-                      "generator": "PAU OVERDRIVE OSM building import",
+                      "generator": "PAU OVERDRIVE OSM buildings and vegetation import",
                       "copyright": "© OpenStreetMap contributors. Data available under ODbL 1.0.",
                       "bbox": [south, west, north, east],
                       "elements": elements,
                   }
                   with open("data/pau-buildings-osm.json", "w", encoding="utf-8") as f:
                       json.dump(output, f, ensure_ascii=False, separators=(",", ":"))
-                  print(f"Saved {len(buildings)} buildings and {len(elements)-len(buildings)} park/water ways ({len(elements)} total)")
+                  print(f"Saved {len(buildings)} buildings and {len(elements)-len(buildings)} vegetation/park/water features ({len(elements)} total)")
                   break
               except Exception as exc:
                   last_error = exc
