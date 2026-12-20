@@ -27,27 +27,32 @@ function meadowDinoPoints(v){if(v.dinos)return v.dinos;if(!/^(grass|meadow|grass
 function meadowDinoPose(dino,poly){const t=elapsed*.28+(dino.seed||0)*TAU,r=dino.walkRadius||4.5,phase=t*.72+(dino.seed||0)*3;let x=dino.x+Math.sin(t)*r,y=dino.y+Math.sin(phase)*r*.42;if(!inPoly({x,y},poly)){x=dino.x+Math.sin(t)*r*.22;y=dino.y+Math.sin(phase)*r*.18}return{x,y,walk:t*5,dir:Math.cos(t)>=0?1:-1}}
 function parkDinoPoints(poly){if(poly._dinos)return poly._dinos;const b=bbox(poly),span=Math.max(b.maxX-b.minX,b.maxY-b.minY),target=span>100?2:1,points=[];for(let x=b.minX+9;x<b.maxX&&points.length<target;x+=18)for(let y=b.minY+9;y<b.maxY&&points.length<target;y+=18){const seed=Math.abs(Math.sin(x*17.17+y*41.73)*96321.7)%1,p={x,y};if(seed>.2&&inPoly(p,poly))points.push({...p,type:points.length%2?'triceratops':'trex',seed})}if(!points.length){const c={x:(b.minX+b.maxX)/2,y:(b.minY+b.maxY)/2};if(inPoly(c,poly))points.push({...c,type:'trex',seed:.5})}poly._dinos=points;return points}
 function dinosaurSprite(q,type='trex',seed=0,walk=0,dir=1){
- const k=2.5*clamp(z,.65,2),shade=seed>.84?'#b98b48':'#5f9b59',dark=seed>.84?'#78552f':'#315f3b';
- ctx.fillStyle='#10251e88';ctx.beginPath();ctx.ellipse(q.x+1.5*k,q.y+3.1*k,8*k,2.5*k,0,0,TAU);ctx.fill();
- ctx.save();ctx.translate(q.x,q.y+Math.abs(Math.sin(walk))*.45);ctx.scale(k*dir,k);
- ctx.fillStyle=shade;ctx.strokeStyle=dark;ctx.lineWidth=.85;ctx.lineJoin='round';
+ const k=clamp(z*1.55,3.2,13),body=seed>.84?'#c28b45':'#6da85b',light=seed>.84?'#e4b96c':'#a6cb70',mid=seed>.84?'#956333':'#477d49',dark=seed>.84?'#654525':'#294f35';
+ const facet=(pts,fill,stroke=dark)=>{ctx.beginPath();ctx.moveTo(q.x+pts[0][0]*k*dir,q.y+pts[0][1]*k);for(let i=1;i<pts.length;i++)ctx.lineTo(q.x+pts[i][0]*k*dir,q.y+pts[i][1]*k);ctx.closePath();ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=Math.max(.8,k*.09);ctx.lineJoin='miter';ctx.stroke()};
+ const gait=Math.sin(walk)*.42,other=Math.sin(walk+Math.PI)*.42;
+ ctx.fillStyle='#10251e99';ctx.beginPath();ctx.ellipse(q.x+1.5*k,q.y+2.9*k,8*k,2.2*k,0,0,TAU);ctx.fill();
  if(type==='triceratops'){
-  ctx.beginPath();ctx.moveTo(-8,0);ctx.lineTo(-13,-3);ctx.lineTo(-17,-2);ctx.lineTo(-12,1);ctx.lineTo(-8,2);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.ellipse(-1,0,7,4.2,-.08,0,TAU);ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.moveTo(2,-2);ctx.lineTo(5,-7);ctx.lineTo(9,-8);ctx.lineTo(11,-5);ctx.lineTo(10,1);ctx.lineTo(5,3);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.arc(7,-4,4.5,Math.PI*.78,Math.PI*1.95);ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.moveTo(8,-7);ctx.lineTo(10,-11);ctx.lineTo(11,-7);ctx.moveTo(4,-7);ctx.lineTo(3,-10);ctx.lineTo(6,-7);ctx.moveTo(10,-3);ctx.lineTo(14,-4);ctx.lineTo(11,-1);ctx.closePath();ctx.fill();ctx.stroke();
-  const gait=Math.sin(walk)*1.7,other=Math.sin(walk+Math.PI)*1.7;ctx.beginPath();ctx.moveTo(-4,3);ctx.lineTo(-4+gait,7);ctx.lineTo(-1+gait,7);ctx.lineTo(0,2);ctx.moveTo(4,2);ctx.lineTo(5+other,7);ctx.lineTo(8+other,7);ctx.lineTo(8,1);ctx.stroke();
+  facet([[-5,-1],[-10,-2],[-15,-1],[-11,1],[-7,1]],dark);
+  facet([[-6,-1],[-2,-3],[4,-3],[8,-1],[6,2],[-3,2]],body);
+  facet([[-3,-3],[1,-4],[5,-2],[1,0]],light);
+  facet([[3,-3],[6,-5],[9,-4],[11,-1],[7,1],[4,0]],mid);
+  facet([[6,-5],[8,-8],[9,-5],[8,-4]],light);
+  facet([[7,-4],[11,-7],[10,-4]],light);
+  facet([[5,-4],[3,-7],[6,-5]],light);
+  facet([[-4,1],[-3,1],[-3,2.8+gait],[-5,2.8+gait]],mid);
+  facet([[3,1],[4,1],[5,2.8+other],[3,2.8+other]],dark);
+  ctx.fillStyle='#fff4d5';ctx.beginPath();ctx.arc(q.x+8*k*dir,q.y-3.1*k,k*.22,0,TAU);ctx.fill();
  }else{
-  ctx.beginPath();ctx.moveTo(-5,-1);ctx.lineTo(-12,-5);ctx.lineTo(-18,-7);ctx.lineTo(-13,-2);ctx.lineTo(-8,2);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.ellipse(-1,0,7.5,4.5,-.1,0,TAU);ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.moveTo(2,-3);ctx.lineTo(5,-8);ctx.lineTo(8,-9);ctx.lineTo(10,-6);ctx.lineTo(14,-5);ctx.lineTo(15,-2);ctx.lineTo(10,0);ctx.lineTo(5,1);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.moveTo(11,-5);ctx.lineTo(13,-6);ctx.lineTo(12,-4);ctx.fillStyle='#f1e7c7';ctx.fill();
-  ctx.fillStyle=dark;ctx.beginPath();ctx.arc(10,-6,1,0,TAU);ctx.fill();
-  ctx.strokeStyle=dark;ctx.lineWidth=1.5;const gait=Math.sin(walk)*1.8,other=Math.sin(walk+Math.PI)*1.8;ctx.beginPath();ctx.moveTo(-3,3);ctx.lineTo(-4+gait,7);ctx.lineTo(-1+gait,7);ctx.moveTo(4,3);ctx.lineTo(5+other,7);ctx.lineTo(8+other,7);ctx.stroke();
-  ctx.beginPath();ctx.moveTo(4,0);ctx.lineTo(7,2);ctx.lineTo(5,2);ctx.stroke();
+  facet([[-5,-1],[-10,-2],[-17,-5],[-12,-1],[-7,1]],dark);
+  facet([[-6,-2],[-3,-4],[3,-4],[7,-2],[5,1],[-4,2]],body);
+  facet([[-3,-4],[1,-5],[5,-3],[1,-1]],light);
+  facet([[2,-4],[4,-7],[8,-8],[10,-6],[14,-5],[15,-3],[11,-1],[6,-1]],mid);
+  facet([[4,-6],[8,-9],[11,-7],[8,-6]],light);
+  facet([[-4,1],[-2,1],[-2,2.8+gait],[-5,2.8+gait]],dark);
+  facet([[3,1],[5,1],[7,2.8+other],[4,2.8+other]],mid);
+  facet([[1,-1],[3,0],[4,-.5]],light);
+  ctx.fillStyle='#fff4d5';ctx.beginPath();ctx.arc(q.x+10*k*dir,q.y-5.8*k,k*.22,0,TAU);ctx.fill();
  }
- ctx.restore();
 }
 function treeSprite(q,type='broadleaved'){
  const k=2*clamp(z,.45,2.2),conifer=/needle|conifer|evergreen/i.test(type);
@@ -152,7 +157,21 @@ for(const cable of map.powerLines||[]){
  drawStrand(-2.2,'#b85c27',.8);
  drawStrand(0,'#ffb05e',.95);
  drawStrand(2.2,'#d87532',.8);
-}if(mission?.target!=null)marker(map.nodes[mission.target]);
+}
+// Dinosaurs are redrawn in the foreground after roads, buildings and vehicles:
+// their feet stay anchored to the meadow while their faceted bodies remain clearly visible.
+for(const v of map.vegetation||[]){
+ if(v.kind!=='area'||!v.poly||!/^(grass|meadow|grassland)$/.test(v.type||''))continue;
+ for(const dino of meadowDinoPoints(v)){
+  const pose=meadowDinoPose(dino,v.poly);if(screenVisible(pose,34))dinosaurSprite(project(pose),dino.type,dino.seed,pose.walk,pose.dir);
+ }
+}
+for(const p of map.parks||[]){
+ for(const dino of parkDinoPoints(p)){
+  const pose=meadowDinoPose(dino,p);if(screenVisible(pose,36))dinosaurSprite(project(pose),dino.type,dino.seed,pose.walk,pose.dir);
+ }
+}
+if(mission?.target!=null)marker(map.nodes[mission.target]);
 let night=clock>20||clock<6;ctx.fillStyle=night?'#08152d55':clock>18?'#fbb27310':'#ffffff05';ctx.fillRect(0,0,W,H);if(weather==='rain'){ctx.fillStyle='#183f6229';ctx.fillRect(0,0,W,H);ctx.strokeStyle='#b9def35b';ctx.lineWidth=1;ctx.beginPath();for(let i=0;i<95;i++){let x=(i*137.1+elapsed*75)%W,y=(i*71.3+elapsed*410)%H;ctx.moveTo(x,y);ctx.lineTo(x-7,y+16)}ctx.stroke()}if(isFirst||isRally){const hoodY=H*(isRally?.76:.88),hoodW=isRally?.88:.76;ctx.save();ctx.fillStyle='#101b20';ctx.beginPath();ctx.moveTo(W*(.5-hoodW*.5),H);ctx.quadraticCurveTo(W*.30,hoodY-12,W*.5,hoodY-18);ctx.quadraticCurveTo(W*.70,hoodY-12,W*(.5+hoodW*.5),H);ctx.closePath();ctx.fill();ctx.fillStyle=cars[save.car].color;ctx.beginPath();ctx.moveTo(W*(.5-hoodW*.43),H);ctx.quadraticCurveTo(W*.34,hoodY+8,W*.5,hoodY-5);ctx.quadraticCurveTo(W*.66,hoodY+8,W*(.5+hoodW*.43),H);ctx.closePath();ctx.fill();ctx.strokeStyle='#ffffff48';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(W*.36,H);ctx.quadraticCurveTo(W*.40,hoodY+8,W*.5,hoodY);ctx.quadraticCurveTo(W*.60,hoodY+8,W*.64,H);ctx.stroke();ctx.restore()}/* Les dinosaures sont uniquement rendus dans leurs prairies/parcs : aucun sprite attaché au joueur. */if(player.impact>0){ctx.strokeStyle='#ff5a4d75';ctx.lineWidth=8;ctx.strokeRect(4,4,W-8,H-8)}}
 function minimap(){let B=map.bounds,w=mini.width,h=mini.height,s=Math.min((w-10)/(B.maxX-B.minX||1),(h-10)/(B.maxY-B.minY||1)),ox=(w-(B.maxX-B.minX)*s)/2,oy=(h-(B.maxY-B.minY)*s)/2;let pos=p=>[ox+(p.x-B.minX)*s,oy+(p.y-B.minY)*s];mx.fillStyle='#112626';mx.fillRect(0,0,w,h);mx.strokeStyle='#66817e';mx.lineWidth=1;mx.beginPath();for(let e of map.edges){mx.moveTo(...pos(e.A));mx.lineTo(...pos(e.B))}mx.stroke();for(let p of police){mx.fillStyle='#fc5f5f';mx.beginPath();mx.arc(...pos(p),2.6,0,TAU);mx.fill()}if(mission?.target!=null){mx.fillStyle='#ffd176';mx.beginPath();mx.arc(...pos(map.nodes[mission.target]),4,0,TAU);mx.fill()}mx.fillStyle='#7bf4d5';mx.beginPath();mx.arc(...pos(player),4.4,0,TAU);mx.fill()}
 function hud(){ $('cash').textContent=save.cash;$('heat').textContent='★'.repeat(heat)+'☆'.repeat(5-heat);$('speed').textContent=Math.round(Math.abs(player.v)*3.6);$('carname').textContent=cars[save.car].name;$('hp').style.width=player.hp+'%';$('hp').style.background=player.hp<30?'#fb795a':'#6cf2d5';$('damage').textContent=Math.round(player.hp)+'%';$('nitro').style.width=player.boost+'%';$('clock').textContent=String(Math.floor(clock)).padStart(2,'0')+':'+String(Math.floor(clock%1*60)).padStart(2,'0');$('weatherstatus').textContent=save.weather==='real'?realWeather.icon+' '+(realWeather.temp==null?realWeather.label:realWeather.temp+'°C · '+realWeather.label):(weather==='rain'?'🌧️ PLUIE':'☀️ SEC');let road=roadAt(player);$('citylabel').textContent=map.name.toUpperCase()+(road?.name?' · '+road.name:'')+(map.buildings.length?' · '+map.buildings.length.toLocaleString('fr-FR')+' BÂT.':'');$('mapcredit').textContent=map.source==='osm'?'© OPENSTREETMAP CONTRIBUTORS':'CARTE FICTIVE';let txt=mission?(mission.type==='courier'?(mission.phase===0?'Récupérer le colis':'Livrer le colis'):mission.type==='trial'?'Chrono · '+mission.done+'/3':'Survivre à la poursuite virtuelle')+' · '+Math.max(0,Math.ceil(mission.time))+' s'+(mission.target!=null?' · '+Math.round(dist(player,map.nodes[mission.target]))+' m':''):'Conduite libre • explorez le quartier';$('mission').textContent=txt}
