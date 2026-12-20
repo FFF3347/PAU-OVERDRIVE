@@ -1,5 +1,5 @@
 name: Fetch Pau OSM buildings
-# Triggered after merge: import real OSM building footprints for the Pau play area.
+# Import buildings and vegetation in smaller geographic/category batches to avoid Overpass timeouts.
 on:
   push:
     branches: [main]
@@ -14,55 +14,104 @@ concurrency:
 jobs:
   fetch-buildings:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Download OSM building footprints
+      - name: Download OSM buildings and vegetation
         run: |
           python - <<'PY'
           import json, time
           from urllib.request import Request, urlopen
           from urllib.parse import urlencode
 
-          south, west, north, east = 43.2956, -0.3762, 43.3656, -0.2762
-          bbox = f"{south},{west},{north},{east}"
-          query = f'[out:json][timeout:120];(way["building"]({bbox});way["leisure"~"^(park|garden)$"]({bbox});way["natural"="water"]({bbox});way["landuse"~"^(forest|grass|meadow|orchard|vineyard|allotments)$"]({bbox});way["natural"~"^(wood|scrub|heath|grassland|tree_row)$"]({bbox});way["barrier"="hedge"]({bbox});node["natural"="tree"]({bbox}););out body geom;'
-          endpoints = [
+          SOUTH, WEST, NORTH, EAST = 43.2956, -0.3762, 43.3656, -0.2762
+          ENDPOINTS = [
               "https://overpass-api.de/api/interpreter",
               "https://overpass.kumi.systems/api/interpreter",
               "https://overpass.private.coffee/api/interpreter",
           ]
-          last_error = None
-          for endpoint in endpoints:
+
+          # Four smaller tiles keep each response manageable. Query buildings separately
+          # from vegetation so a dense tree/area response cannot prevent the base map loading.
+          mid_lat = (SOUTH + NORTH) / 2
+          mid_lon = (WEST + EAST) / 2
+          tiles = [
+              (SOUTH, WEST, mid_lat, mid_lon),
+              (SOUTH, mid_lon, mid_lat, EAST),
+              (mid_lat, WEST, NORTH, mid_lon),
+              (mid_lat, mid_lon, NORTH, EAST),
+          ]
+
+          def fetch(query, label):
+              errors = []
+              for endpoint in ENDPOINTS:
+                  try:
+                      req = Request(
+                          endpoint,
+                          data=urlencode({"data": query}).encode(),
+                          headers={"User-Agent": "PAU-OVERDRIVE/1.1 (OpenStreetMap data import)", "Accept": "application/json"},
+                          method="POST",
+                      )
+                      with urlopen(req, timeout=100) as response:
+                          payload = json.loads(response.read().decode("utf-8"))
+                      return payload.get("elements", [])
+                  except Exception as exc:
+                      errors.append(f"{endpoint}: {exc}")
+                      time.sleep(2)
+              raise RuntimeError(f"{label}: all Overpass endpoints failed: {' | '.join(errors)}")
+
+          collected = {}
+          building_count = 0
+          vegetation_errors = []
+          for index, (south, west, north, east) in enumerate(tiles, 1):
+              bbox = f"{south},{west},{north},{east}"
+              building_query = f'[out:json][timeout:75];way["building"]({bbox});out body geom;'
+              building_elements = fetch(building_query, f"buildings tile {index}")
+              for element in building_elements:
+                  collected[(element.get("type"), element.get("id"))] = element
+              building_count += sum(1 for e in building_elements if e.get("tags", {}).get("building"))
+              print(f"Tile {index}: {len(building_elements)} building ways")
+
+              vegetation_query = (
+                  f'[out:json][timeout:75];('
+                  f'way["leisure"~"^(park|garden)$"]({bbox});'
+                  f'way["natural"="water"]({bbox});'
+                  f'way["landuse"~"^(forest|grass|meadow|orchard|vineyard|allotments)$"]({bbox});'
+                  f'way["natural"~"^(wood|scrub|heath|grassland|tree_row)$"]({bbox});'
+                  f'way["barrier"="hedge"]({bbox});'
+                  f'node["natural"="tree"]({bbox});'
+                  f');out body geom;'
+              )
               try:
-                  req = Request(endpoint, data=urlencode({"data": query}).encode(), headers={
-                      "User-Agent": "PAU-OVERDRIVE/1.0 (OpenStreetMap data import)",
-                      "Accept": "application/json",
-                  }, method="POST")
-                  with urlopen(req, timeout=180) as response:
-                      data = json.loads(response.read().decode("utf-8"))
-                  elements = [e for e in data.get("elements", []) if (e.get("type") == "node" and e.get("tags", {}).get("natural") == "tree") or (e.get("type") == "way" and len(e.get("geometry", [])) >= 2)]
-                  buildings = [e for e in elements if e.get("tags", {}).get("building")]
-                  if len(buildings) < 100:
-                      raise RuntimeError(f"Only {len(buildings)} building ways returned")
-                  output = {
-                      "version": 0.6,
-                      "generator": "PAU OVERDRIVE OSM buildings and vegetation import",
-                      "copyright": "© OpenStreetMap contributors. Data available under ODbL 1.0.",
-                      "bbox": [south, west, north, east],
-                      "elements": elements,
-                  }
-                  with open("data/pau-buildings-osm.json", "w", encoding="utf-8") as f:
-                      json.dump(output, f, ensure_ascii=False, separators=(",", ":"))
-                  print(f"Saved {len(buildings)} buildings and {len(elements)-len(buildings)} vegetation/park/water features ({len(elements)} total)")
-                  break
+                  vegetation_elements = fetch(vegetation_query, f"vegetation tile {index}")
+                  for element in vegetation_elements:
+                      collected[(element.get("type"), element.get("id"))] = element
+                  print(f"Tile {index}: {len(vegetation_elements)} vegetation/park/water features")
               except Exception as exc:
-                  last_error = exc
-                  print(f"{endpoint} failed: {exc}")
-                  time.sleep(2)
-          else:
-              raise SystemExit(f"All Overpass endpoints failed: {last_error}")
+                  vegetation_errors.append(str(exc))
+                  print(f"WARNING: {exc}")
+
+          if building_count < 100:
+              raise SystemExit(f"Import aborted: only {building_count} building ways returned; refusing to replace the existing map data.")
+
+          elements = list(collected.values())
+          vegetation_count = len(elements) - building_count
+          if vegetation_errors:
+              print(f"WARNING: vegetation import incomplete in {len(vegetation_errors)} tile(s).")
+          if vegetation_count == 0:
+              print("WARNING: no vegetation features returned; the existing renderer remains enabled.")
+
+          output = {
+              "version": 0.6,
+              "generator": "PAU OVERDRIVE OSM buildings and vegetation import (tiled)",
+              "copyright": "© OpenStreetMap contributors. Data available under ODbL 1.0.",
+              "bbox": [SOUTH, WEST, NORTH, EAST],
+              "elements": elements,
+          }
+          with open("data/pau-buildings-osm.json", "w", encoding="utf-8") as file:
+              json.dump(output, file, ensure_ascii=False, separators=(",", ":"))
+          print(f"Saved {building_count} buildings and {vegetation_count} additional features ({len(elements)} unique elements).")
           PY
       - name: Commit generated map data
         env:
@@ -72,9 +121,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/pau-buildings-osm.json
           if git diff --cached --quiet; then
-            echo "No building data changes."
+            echo "No map data changes."
           else
-            git commit -m "Add Pau OSM building footprints"
+            git commit -m "Refresh Pau OSM buildings and vegetation"
             git pull --rebase origin main
             git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
           fi
