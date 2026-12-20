@@ -20,7 +20,7 @@ function edge(m,a,b,width=10,name=''){if(a===b||m.nodes[a].links.some(e=>e.to===
 function bbox(poly){return {minX:Math.min(...poly.map(p=>p.x)),maxX:Math.max(...poly.map(p=>p.x)),minY:Math.min(...poly.map(p=>p.y)),maxY:Math.max(...poly.map(p=>p.y))}}
 function forestTreePoints(v){if(v.trees)return v.trees;const wooded=/^(forest|wood|orchard)$/.test(v.type||'');if(!wooded||!v.poly||v.poly.length<3)return v.trees=[];const step=v.type==='orchard'?10.5:13.5,trees=[];let index=0;for(let x=v.minX+step*.5;x<v.maxX&&trees.length<900;x+=step){for(let y=v.minY+step*.5;y<v.maxY&&trees.length<900;y+=step){const h=Math.abs(Math.sin(x*12.9898+y*78.233)*43758.5453)%1,xx=x+(h-.5)*step*.48,yy=y+(Math.abs(Math.sin(y*39.346+x*11.135)*96321.912)%1-.5)*step*.48;if(h>.14&&inPoly({x:xx,y:yy},v.poly)){trees.push({x:xx,y:yy,type:v.type==='orchard'?'broadleaved':(index++%5===0?'needleleaved':'broadleaved')})}}}v.trees=trees;return trees}
 function treeSprite(q,type='broadleaved'){
- const k=clamp(z,.45,2.2),conifer=/needle|conifer|evergreen/i.test(type);
+ const k=2*clamp(z,.45,2.2),conifer=/needle|conifer|evergreen/i.test(type);
  ctx.fillStyle='#10251e88';ctx.beginPath();ctx.ellipse(q.x+1.1*k,q.y+3.4*k,5.3*k,2.5*k,0,0,TAU);ctx.fill();
  ctx.strokeStyle='#654b32';ctx.lineWidth=Math.max(.7,1.3*k);ctx.beginPath();ctx.moveTo(q.x,q.y+2*k);ctx.lineTo(q.x,q.y-2.2*k);ctx.stroke();
  const facet=(cx,cy,rx,ry,fill,seed)=>{ctx.fillStyle=fill;ctx.beginPath();for(let i=0;i<9;i++){const a=-Math.PI/2+i*TAU/8,variation=1+Math.sin(i*7.13+seed)*.13,x=cx+Math.cos(a)*rx*variation,y=cy+Math.sin(a)*ry*variation;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.closePath();ctx.fill()};
