@@ -1,4 +1,5 @@
 name: Fetch Pau OSM buildings
+# Triggered after merge: import real OSM building footprints for the Pau play area.
 on:
   push:
     branches: [main]
