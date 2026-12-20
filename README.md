@@ -15,7 +15,7 @@ Ouvrir `index.html` dans un navigateur moderne. Le jeu est conçu pour fonctionn
 
 ## Données cartographiques
 
-La carte intégrée provient d'OpenStreetMap.
+La carte intégrée provient d'OpenStreetMap. Les empreintes de bâtiments et espaces verts sont récupérées par le workflow GitHub Actions `Fetch Pau OSM buildings`.
 
 © OpenStreetMap contributors — données sous licence Open Database License (ODbL) 1.0.
 https://www.openstreetmap.org/copyright
@@ -25,7 +25,8 @@ Le fichier `data/pau-map.json` conserve également la source cartographique util
 ## Organisation
 
 - `index.html` : jeu autonome (interface, moteur et carte embarquée).
-- `data/pau-map.json` : données cartographiques sources.
+- `data/pau-touyas-osm.json` : réseau routier OpenStreetMap du périmètre Touyas.
+- `data/pau-buildings-osm.json` : empreintes de bâtiments, parcs et eau, générées par GitHub Actions depuis OpenStreetMap.
 - `README.md` : documentation du projet.
 
 ## Principes de développement

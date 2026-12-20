@@ -1,0 +1,78 @@
+name: Fetch Pau OSM buildings
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/pau-buildings.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pau-osm-buildings
+  cancel-in-progress: false
+jobs:
+  fetch-buildings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download OSM building footprints
+        run: |
+          python - <<'PY'
+          import json, time
+          from urllib.request import Request, urlopen
+          from urllib.parse import urlencode
+
+          south, west, north, east = 43.2956, -0.3762, 43.3656, -0.2762
+          bbox = f"{south},{west},{north},{east}"
+          query = f'[out:json][timeout:120];(way["building"]({bbox});way["leisure"~"^(park|garden)$"]({bbox});way["natural"="water"]({bbox}););out geom;'
+          endpoints = [
+              "https://overpass-api.de/api/interpreter",
+              "https://overpass.kumi.systems/api/interpreter",
+              "https://overpass.private.coffee/api/interpreter",
+          ]
+          last_error = None
+          for endpoint in endpoints:
+              try:
+                  req = Request(endpoint, data=urlencode({"data": query}).encode(), headers={
+                      "User-Agent": "PAU-OVERDRIVE/1.0 (OpenStreetMap data import)",
+                      "Accept": "application/json",
+                  }, method="POST")
+                  with urlopen(req, timeout=180) as response:
+                      data = json.loads(response.read().decode("utf-8"))
+                  elements = [e for e in data.get("elements", []) if e.get("type") == "way" and len(e.get("geometry", [])) >= 3]
+                  buildings = [e for e in elements if e.get("tags", {}).get("building")]
+                  if len(buildings) < 100:
+                      raise RuntimeError(f"Only {len(buildings)} building ways returned")
+                  output = {
+                      "version": 0.6,
+                      "generator": "PAU OVERDRIVE OSM building import",
+                      "copyright": "© OpenStreetMap contributors. Data available under ODbL 1.0.",
+                      "bbox": [south, west, north, east],
+                      "elements": elements,
+                  }
+                  with open("data/pau-buildings-osm.json", "w", encoding="utf-8") as f:
+                      json.dump(output, f, ensure_ascii=False, separators=(",", ":"))
+                  print(f"Saved {len(buildings)} buildings and {len(elements)-len(buildings)} park/water ways ({len(elements)} total)")
+                  break
+              except Exception as exc:
+                  last_error = exc
+                  print(f"{endpoint} failed: {exc}")
+                  time.sleep(2)
+          else:
+              raise SystemExit(f"All Overpass endpoints failed: {last_error}")
+          PY
+      - name: Commit generated map data
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/pau-buildings-osm.json
+          if git diff --cached --quiet; then
+            echo "No building data changes."
+          else
+            git commit -m "Add Pau OSM building footprints"
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
+          fi
