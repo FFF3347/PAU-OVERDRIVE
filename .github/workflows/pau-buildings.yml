@@ -74,5 +74,6 @@ jobs:
             echo "No building data changes."
           else
             git commit -m "Add Pau OSM building footprints"
+            git pull --rebase origin main
             git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
           fi
