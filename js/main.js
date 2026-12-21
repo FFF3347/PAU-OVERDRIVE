@@ -38,7 +38,8 @@ function checkDinosaurRewards(){
    dino.touchingPlayer=true;
    const speed=Math.abs(player.v);
    impact(clamp(4+speed*.42,4,22));
-   notify('Accident ! Collision avec un dinosaure');
+   reward(25,'Prime de collision : +25 €');
+   notify('Accident ! +25 €');
   }
  };
  for(const v of map.vegetation||[]){if(v.kind!=='area'||!v.poly||!/^(grass|meadow|grassland)$/.test(v.type||''))continue;for(const dino of meadowDinoPoints(v))check(dino,meadowDinoPose(dino,v.poly))}
