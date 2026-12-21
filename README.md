@@ -20,7 +20,7 @@ https://fff3347.github.io/PAU-OVERDRIVE/
 
 Le territoire de référence est défini dans `data/territories/pau.json` : emprise, centre, point de départ, fuseau horaire, sources, couches et chemins des données. Le moteur et le workflow de récupération des bâtiments lisent ce manifeste plutôt que de maintenir leurs propres coordonnées Pau.
 
-Cette première étape conserve les ressources locales de Pau et ne permet pas encore de choisir une autre ville. La sélection et le chargement de territoires supplémentaires arriveront dans les lots suivants.
+Le manifeste prépare le chargement générique. Un prototype de sélection interactive (recherche par nom, carte OpenStreetMap et rectangle de quartier ajustable) est en cours sur la branche `feature/overdrive-territory-map-picker` ; il n'est pas encore intégré à la version publiée.
 
 ## Modes de jeu
 
