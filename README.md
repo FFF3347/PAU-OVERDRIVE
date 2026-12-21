@@ -35,6 +35,13 @@ Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dé
 
 Le prototype géographique dépend encore de services publics OSM/Overpass/Nominatim et de services externes. Ils ne constituent pas une infrastructure garantie ni une API commerciale gratuite et illimitée. La version desktop actuelle reste connectée pour les fonctions cartographiques.
 
+## Performances graphiques
+
+- Compteur FPS intégré au HUD, actualisé en continu.
+- Résolution interne du Canvas ajustée automatiquement selon la cadence mesurée : baisse progressive si elle reste sous 48 FPS, remontée graduelle au-dessus de 57 FPS.
+- Densité des arbres affichés, détails du sol et particules de pluie réduits automatiquement lorsque la cadence chute, puis restaurés progressivement.
+- Échelle de rendu bornée entre 55 % et 100 % de la résolution d'écran (avec prise en compte du ratio de pixels de l'appareil) ; le jeu conserve ainsi une interface nette tout en réduisant la charge graphique lorsque nécessaire.
+
 ## Modes de jeu
 
 ### Conduite libre
@@ -43,6 +50,7 @@ Exploration de la carte, conduite arcade et interactions avec l'environnement.
 ### Aventure Dino
 - 8 œufs et 5 coffres à collecter.
 - Collection de quatre espèces : T-Rex, Tricératops, Stégosaure et Brachiosaure.
+- Collision avec un dinosaure : dégâts au véhicule, perte de contrôle et tonneau possible à grande vitesse ; chaque collision rapporte une prime de 25 €.
 - Garage avec couleurs et décoration à débloquer.
 - Dinosaure copilote, missions et parcours à checkpoints.
 - Progression enregistrée localement dans le navigateur ; elle n'est pas synchronisée entre appareils.
@@ -76,3 +84,7 @@ Les données OpenStreetMap sont sous licence ODbL 1.0 ; afficher l'attribution r
 
 - © OpenStreetMap contributors — https://www.openstreetmap.org/copyright
 - IGN — https://www.ign.fr/
+
+
+### Collision avec les dinosaures
+Chaque collision effective rapporte 25 € et déclenche un grognement synthétisé via Web Audio. Le son n'est pas répété tant que le véhicule reste au contact du même dinosaure.
