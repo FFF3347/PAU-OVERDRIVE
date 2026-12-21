@@ -202,10 +202,15 @@ Les couches relief, bâtiments, végétation, orthophotographies et points d'int
 - Ne modifier aucun comportement du jeu.
 
 ### Lot 2 — Séparation du territoire Pau
-- Introduire un manifeste de territoire pour Pau.
-- Remplacer progressivement les coordonnées et bbox codées en dur par une configuration de territoire.
-- Préserver exactement la carte actuelle et les sauvegardes existantes.
-- Définir les interfaces de chargement des données.
+
+**Statut : implémenté dans la branche `refactor/territory-manifest-pau` (en attente de revue et fusion).**
+
+- Manifeste `data/territories/pau.json` : identifiant, emprise, centre, point de départ, fuseau horaire, sources, couches et chemins des ressources.
+- Le moteur lit l'emprise pour le graphe routier, les couches OSM/IGN/Enedis et les bâtiments ; météo et point de départ utilisent le centre/point de départ du manifeste.
+- Le workflow de génération des bâtiments lit la même emprise et le même chemin de sortie.
+- Les fichiers de données Pau restent inchangés ; la clé `pau-overdrive-v1`, les identifiants de véhicules et le gameplay sont conservés.
+- Le contrat reste volontairement simple : `territoryConfig`, `territoryBounds()` et les chemins `data.roads` / `data.buildings`.
+- Cette étape ne propose pas encore de sélection d'une autre ville : elle prépare l'interface générique sans activer de territoire supplémentaire.
 
 ### Lot 3 — Sélection et chargement d'une zone
 - Ajouter la recherche par nom et la carte interactive.
