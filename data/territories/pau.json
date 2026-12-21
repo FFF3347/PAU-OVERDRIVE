@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "pau",
+  "displayName": "Pau, France",
+  "locale": "fr-FR",
+  "countryCode": "FR",
+  "timezone": "Europe/Paris",
+  "bounds": {
+    "south": 43.2956,
+    "west": -0.3762,
+    "north": 43.3656,
+    "east": -0.2762
+  },
+  "center": {
+    "latitude": 43.33028,
+    "longitude": -0.32726
+  },
+  "spawn": {
+    "latitude": 43.33028,
+    "longitude": -0.32726,
+    "mode": "nearest-road"
+  },
+  "sources": {
+    "roads": "OpenStreetMap",
+    "buildings": "OpenStreetMap",
+    "vegetation": "OpenStreetMap + IGN BD TOPO",
+    "powerNetwork": "OpenStreetMap + IGN BD TOPO",
+    "enedisHta": "Enedis Open Data"
+  },
+  "data": {
+    "roads": "./data/pau-touyas-osm.json",
+    "buildings": "./data/pau-buildings-osm.json"
+  },
+  "layers": {
+    "osmGreenAreas": true,
+    "ignVegetation": true,
+    "buildings": true,
+    "powerNetwork": true,
+    "enedisHta": true
+  },
+  "attribution": "© OpenStreetMap contributors · © IGN"
+}
