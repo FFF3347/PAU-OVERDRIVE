@@ -1,0 +1,41 @@
+{
+  "name": "overdrive-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OVERDRIVE arcade driving game desktop prototype",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "fr.overdrive.game",
+    "productName": "OVERDRIVE",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "js/**/*",
+      "adventure.js",
+      "data/**/*",
+      "electron/**/*"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "artifactName": "OVERDRIVE-${version}-${arch}.${ext}"
+  }
+}

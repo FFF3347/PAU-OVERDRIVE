@@ -11,7 +11,7 @@ Jeu de conduite arcade 2,5D situé à Pau (France).
 
 ## Lancement
 
-Ouvrir `index.html` dans un navigateur moderne. Le jeu est conçu pour fonctionner localement, sans serveur applicatif.
+Pour tester localement dans un navigateur, lancer un serveur statique à la racine (par exemple `python -m http.server 8000`) puis ouvrir `http://localhost:8000`. Les chargements cartographiques nécessitent une connexion Internet.
 
 Le jeu est également publié avec GitHub Pages :
 https://fff3347.github.io/PAU-OVERDRIVE/
@@ -20,7 +20,11 @@ https://fff3347.github.io/PAU-OVERDRIVE/
 
 Le territoire de référence est défini dans `data/territories/pau.json` : emprise, centre, point de départ, fuseau horaire, sources, couches et chemins des données. Le moteur et le workflow de récupération des bâtiments lisent ce manifeste plutôt que de maintenir leurs propres coordonnées Pau.
 
-Le manifeste prépare le chargement générique. Un prototype de sélection interactive (recherche par nom, carte OpenStreetMap et rectangle de quartier ajustable) est en cours sur la branche `feature/overdrive-territory-map-picker` ; il n'est pas encore intégré à la version publiée.
+Le sélecteur territorial est intégré : recherche par nom, sélection manuelle sur carte et rectangle ajustable. Le chargement d'un quartier est effectué à la demande en quatre secteurs, avec cache local par territoire/emprise. Les endpoints OSM communautaires restent des sources de prototype et ne garantissent pas un service commercial illimité.
+
+## Prototype desktop Windows
+
+Un shell Electron permet de tester le jeu dans une fenêtre PC. Après installation de Node.js, lancer `npm install` puis `npm start`. Le build portable Windows x64 est produit avec `npm run dist:win`. GitHub Actions publie également un artefact de test lors des PR et des changements du shell. Cette version n'est ni signée ni intégrée à Steam ; elle utilise encore les services cartographiques Internet du prototype.
 
 ## Modes de jeu
 
@@ -54,7 +58,8 @@ Le fichier `data/pau-map.json` conserve également la source cartographique util
 
 ## Organisation
 
-- `index.html` : jeu, interface, moteur et carte embarquée.
+- `index.html` : interface HTML/CSS et point d'entrée web.
+- `js/main.js` : moteur principal Canvas 2D, conduite, carte et appels réseau.
 - `adventure.js` : mode Aventure Dino (collectibles, collection, garage, copilote, missions et parcours).
 - `data/pau-touyas-osm.json` : réseau routier OpenStreetMap du périmètre Touyas.
 - `data/pau-buildings-osm.json` : empreintes de bâtiments, parcs et eau, générées par GitHub Actions depuis OpenStreetMap.
