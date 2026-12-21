@@ -45,7 +45,7 @@ try {
     }
     console.log(`OK territory manifest: ${name}`);
   }
-  if (process.exitCode) process.exit(process.exitCode);
+  if (process.exitCode) throw new Error('JavaScript syntax validation failed');
   console.log(`Validation passed: ${checkedScripts} JavaScript blocks, ${manifests.length} territory manifest(s).`);
 } finally {
   rmSync(temp, { recursive: true, force: true });
