@@ -165,7 +165,7 @@ Le mode de fonctionnement visé est **connecté pour rechercher et télécharger
 
 | Domaine | Candidat | Décision |
 |---|---|---|
-| Application PC | Electron | Cible probable pour réutiliser le web ; à prototyper |
+| Application PC | Electron 45 | Shell Windows x64 portable ajouté ; à tester avant distribution |
 | Rendu 3D | Three.js / WebGL | Évaluation nécessaire ; le moteur actuel est Canvas 2D |
 | Carte de sélection | MapLibre GL JS | Candidat pour recherche visuelle et sélection |
 | Données routières | OpenStreetMap | Source possible, sous réserve de licence et d'infrastructure |
