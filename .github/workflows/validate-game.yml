@@ -1,0 +1,32 @@
+name: Validate game sources
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "adventure.js"
+      - "data/territories/**"
+      - "scripts/validate-game.mjs"
+      - ".github/workflows/validate-game.yml"
+  pull_request:
+    paths:
+      - "index.html"
+      - "adventure.js"
+      - "data/territories/**"
+      - "scripts/validate-game.mjs"
+      - ".github/workflows/validate-game.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript and territory manifests
+        run: node scripts/validate-game.mjs

@@ -23,7 +23,7 @@ Le jeu reste une base de prototype utile. La principale dette technique pour OVE
 | Garage / véhicules spéciaux | Système existant dans le jeu | Réutilisable, à tester dans le nouveau shell |
 | Aventure Dino | `adventure.js` | Gameplay réutilisable, mais progression à découpler de la carte fixe |
 | Sauvegarde | `localStorage`, clé `pau-overdrive-v1` | À migrer sans perte ; versionner le format |
-| Cache carte | IndexedDB, base `pau-overdrive-cache`, store `maps`, clé `current` | À faire évoluer vers une clé par territoire/version/tuile |
+| Cache carte | IndexedDB, base `pau-overdrive-cache`, store `maps`, clé versionnée par territoire + emprise ; huit territoires récents | Prototype en place ; à faire évoluer vers des tuiles versionnées et un cache LRU mesuré |
 | Météo | URL Open-Meteo avec coordonnées de Pau codées en dur | À rendre optionnelle et dépendante du territoire |
 | Données Enedis | Requête géographique fixe dans la fonction dédiée | Couche spécifique à retirer du cœur générique ou à rendre optionnelle |
 | Multijoueur | Aucun client WebSocket ou serveur identifié | À concevoir et créer |
