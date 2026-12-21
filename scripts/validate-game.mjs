@@ -32,6 +32,9 @@ try {
   }
   checkJavaScript(readFileSync(join(root, 'js', 'main.js'), 'utf8'), 'js/main.js');
   checkJavaScript(readFileSync(join(root, 'adventure.js'), 'utf8'), 'adventure.js');
+  checkJavaScript(readFileSync(join(root, 'electron', 'main.cjs'), 'utf8'), 'electron/main.cjs');
+  const packageJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  if (packageJson.main !== 'electron/main.cjs') throw new Error('Desktop entry point is not configured in package.json');
 
   const territoryDir = join(root, 'data', 'territories');
   const manifests = readdirSync(territoryDir).filter(name => name.endsWith('.json'));
