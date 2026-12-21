@@ -108,7 +108,7 @@ function dinosaurSprite(q,type='trex',seed=0,walk=0,dir=1){
   facet([[-5,1],[-3,1],[-3,3+gait],[-6,3+gait]],dark);facet([[4,1],[6,1],[7,3+other],[4,3+other]],mid);eye(14,-17);
  }
 }
-function treeSprite(q,type='broadleaved'){
+function drawTreeSprite(q,type='broadleaved'){
  const k=2*clamp(z,.45,2.2),conifer=/needle|conifer|evergreen/i.test(type);
  ctx.fillStyle='#10251e88';ctx.beginPath();ctx.ellipse(q.x+1.1*k,q.y+3.4*k,5.3*k,2.5*k,0,0,TAU);ctx.fill();
  ctx.strokeStyle='#654b32';ctx.lineWidth=Math.max(.7,1.3*k);ctx.beginPath();ctx.moveTo(q.x,q.y+2*k);ctx.lineTo(q.x,q.y-2.2*k);ctx.stroke();
@@ -122,6 +122,21 @@ function treeSprite(q,type='broadleaved'){
   facet(q.x+2*k,q.y-3.3*k,3.5*k,3.2*k,'#4f854b',q.y*.19);
   facet(q.x-1.5*k,q.y-5.2*k,1.8*k,1.6*k,'#86a95e',q.x*.23);
  }
+}
+const treeSpriteCache=new Map();
+function treeSprite(q,type='broadleaved'){
+ const key=/needle|conifer|evergreen/i.test(type)?'conifer':'broadleaved';
+ let sprite=treeSpriteCache.get(key);
+ if(!sprite){
+  const canvas=document.createElement('canvas');canvas.width=48;canvas.height=52;
+  const previousCtx=ctx,previousZ=z;
+  ctx=canvas.getContext('2d');z=1;
+  drawTreeSprite({x:24,y:25},key);
+  ctx=previousCtx;z=previousZ;
+  sprite=canvas;treeSpriteCache.set(key,sprite);
+ }
+ const scale=clamp(z,.45,2.2);
+ ctx.drawImage(sprite,q.x-24*scale,q.y-25*scale,48*scale,52*scale);
 }
 function building(m,poly,h=8){if(poly.length<3)return;let b={poly,h:clamp(h,3,36),...bbox(poly),color:pick(['#b9a998','#988e83','#c6b59d','#a7aaa0','#af9b90','#c4bcb0']),roof:pick(['#6e7775','#8e6e60','#867769','#8b8b80','#a48b77'])};m.buildings.push(b)}
 function index(m){let B=m.bounds;for(let n of m.nodes){B.minX=Math.min(B.minX,n.x);B.maxX=Math.max(B.maxX,n.x);B.minY=Math.min(B.minY,n.y);B.maxY=Math.max(B.maxY,n.y)}const add=(grid,obj,b)=>{for(let x=Math.floor(b.minX/64);x<=Math.floor(b.maxX/64);x++)for(let y=Math.floor(b.minY/64);y<=Math.floor(b.maxY/64);y++){let k=x+','+y;if(!grid.has(k))grid.set(k,[]);grid.get(k).push(obj)}};for(let b of m.buildings)add(m.grid,b,b);for(let e of m.edges)add(m.edgeGrid,e,{minX:Math.min(e.A.x,e.B.x)-15,maxX:Math.max(e.A.x,e.B.x)+15,minY:Math.min(e.A.y,e.B.y)-15,maxY:Math.max(e.A.y,e.B.y)+15});if(!m.edges.length)throw Error('Aucune route exploitable.');return m}
