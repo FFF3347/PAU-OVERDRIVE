@@ -266,3 +266,30 @@ Cette documentation ne crée pas encore :
 - de garantie de fonctionnement hors connexion.
 
 Ces éléments seront développés après validation des prototypes correspondants.
+
+
+## 15. Décision de plateforme et de distribution
+
+La cible est désormais explicitement **multi-appareils** (téléphone, tablette, PC et potentiellement Mac) et **multi-formats**. Le détail opérationnel est maintenu dans [docs/distribution-and-platforms.md](distribution-and-platforms.md).
+
+Principes retenus :
+- conserver un seul cœur de jeu web réutilisable ;
+- maintenir une version navigateur sur GitHub Pages et permettre l'auto-hébergement sur serveur statique ;
+- distribuer le même client dans un conteneur desktop Windows portable, puis Mac après tests ;
+- privilégier le navigateur mobile responsive avant PWA ou wrapper natif ;
+- abstraire les commandes tactiles, clavier/souris et manette ;
+- prévoir un backend multijoueur distinct : GitHub Pages et le serveur local de l'EXE ne sont pas des serveurs de sessions.
+
+### État vérifié au 21 décembre 2026
+
+- Web GitHub Pages : publié.
+- Serveur statique tiers : architecture compatible, validation sur hébergement externe à faire.
+- Windows x64 portable : build CI réussi ; artefact de test, non signé et non testé sur PC utilisateur.
+- macOS : non construit/non testé.
+- Téléphone/tablette : cible responsive à auditer et tester sur appareils réels.
+- PWA / applications mobiles natives : non implémentées.
+- Multijoueur : architecture cible documentée, aucun serveur actif.
+
+### Entretien du dépôt et assets
+
+Les gros fichiers cartographiques sont des données de runtime : ne pas les supprimer sur la seule base de leur taille. Les assets JSON sont compactés à la volée avant le packaging desktop ; les sources suivies dans Git restent lisibles et inchangées. Le workflow de génération OSM doit également produire du JSON compact pour éviter de regonfler les assets lors d'une future mise à jour.

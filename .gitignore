@@ -1,0 +1,11 @@
+# Local desktop builds and dependencies
+node_modules/
+dist/
+release/
+*.log
+
+# Local OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

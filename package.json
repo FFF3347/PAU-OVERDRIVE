@@ -6,7 +6,9 @@
   "main": "electron/main.cjs",
   "scripts": {
     "start": "electron .",
-    "dist:win": "electron-builder --win portable --x64"
+    "pre-dist:win": "node scripts/prepare-desktop-assets.mjs",
+    "dist:win": "electron-builder --win portable --x64",
+    "dist:mac": "electron-builder --mac dmg zip"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -30,12 +32,14 @@
       "target": [
         {
           "target": "portable",
-          "arch": [
-            "x64"
-          ]
+          "arch": ["x64"]
         }
       ]
     },
-    "artifactName": "OVERDRIVE-${version}-${arch}.${ext}"
+    "mac": {
+      "target": ["dmg", "zip"],
+      "category": "public.app-category.games"
+    },
+    "artifactName": "OVERDRIVE-${version}-${os}-${arch}.${ext}"
   }
 }

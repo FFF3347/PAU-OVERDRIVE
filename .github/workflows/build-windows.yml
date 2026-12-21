@@ -1,4 +1,4 @@
-name: Build Windows desktop prototype
+name: Build desktop prototypes
 on:
   push:
     branches: [main]
@@ -9,6 +9,7 @@ on:
       - "js/**"
       - "adventure.js"
       - "data/**"
+      - "scripts/prepare-desktop-assets.mjs"
       - ".github/workflows/build-windows.yml"
   pull_request:
     paths:
@@ -18,6 +19,7 @@ on:
       - "js/**"
       - "adventure.js"
       - "data/**"
+      - "scripts/prepare-desktop-assets.mjs"
       - ".github/workflows/build-windows.yml"
   workflow_dispatch:
 permissions:
