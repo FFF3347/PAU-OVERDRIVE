@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/pau-buildings.yml"
+      - "data/territories/pau.json"
   workflow_dispatch:
 permissions:
   contents: write
@@ -25,7 +26,11 @@ jobs:
           from urllib.request import Request, urlopen
           from urllib.parse import urlencode
 
-          SOUTH, WEST, NORTH, EAST = 43.2956, -0.3762, 43.3656, -0.2762
+          with open("data/territories/pau.json", encoding="utf-8") as file:
+              TERRITORY = json.load(file)
+          BOUNDS = TERRITORY["bounds"]
+          SOUTH, WEST, NORTH, EAST = BOUNDS["south"], BOUNDS["west"], BOUNDS["north"], BOUNDS["east"]
+          BUILDINGS_OUTPUT = TERRITORY["data"]["buildings"].removeprefix("./")
           ENDPOINTS = [
               "https://overpass-api.de/api/interpreter",
               "https://overpass.kumi.systems/api/interpreter",
@@ -109,7 +114,7 @@ jobs:
               "bbox": [SOUTH, WEST, NORTH, EAST],
               "elements": elements,
           }
-          with open("data/pau-buildings-osm.json", "w", encoding="utf-8") as file:
+          with open(BUILDINGS_OUTPUT, "w", encoding="utf-8") as file:
               json.dump(output, file, ensure_ascii=False, separators=(",", ":"))
           print(f"Saved {building_count} buildings and {vegetation_count} additional features ({len(elements)} unique elements).")
           PY
@@ -119,11 +124,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/pau-buildings-osm.json
+          BUILDINGS_OUTPUT=$(python -c 'import json; print(json.load(open("data/territories/pau.json", encoding="utf-8"))["data"]["buildings"].removeprefix("./"))')
+          git add "$BUILDINGS_OUTPUT"
           if git diff --cached --quiet; then
             echo "No map data changes."
           else
-            git commit -m "Refresh Pau OSM buildings and vegetation"
+            git commit -m "Refresh territory OSM buildings and vegetation"
             git pull --rebase origin main
             git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
           fi

@@ -16,6 +16,12 @@ Ouvrir `index.html` dans un navigateur moderne. Le jeu est conçu pour fonctionn
 Le jeu est également publié avec GitHub Pages :
 https://fff3347.github.io/PAU-OVERDRIVE/
 
+## Territoire et données cartographiques
+
+Le territoire de référence est défini dans `data/territories/pau.json` : emprise, centre, point de départ, fuseau horaire, sources, couches et chemins des données. Le moteur et le workflow de récupération des bâtiments lisent ce manifeste plutôt que de maintenir leurs propres coordonnées Pau.
+
+Cette première étape conserve les ressources locales de Pau et ne permet pas encore de choisir une autre ville. La sélection et le chargement de territoires supplémentaires arriveront dans les lots suivants.
+
 ## Modes de jeu
 
 ### Conduite libre
