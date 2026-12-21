@@ -50,6 +50,7 @@ Exploration de la carte, conduite arcade et interactions avec l'environnement.
 ### Aventure Dino
 - 8 œufs et 5 coffres à collecter.
 - Collection de quatre espèces : T-Rex, Tricératops, Stégosaure et Brachiosaure.
+- Collision avec un dinosaure : dégâts au véhicule, perte de contrôle et tonneau possible à grande vitesse ; le contact ne donne plus de crédits.
 - Garage avec couleurs et décoration à débloquer.
 - Dinosaure copilote, missions et parcours à checkpoints.
 - Progression enregistrée localement dans le navigateur ; elle n'est pas synchronisée entre appareils.
