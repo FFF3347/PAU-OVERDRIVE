@@ -73,6 +73,8 @@ Cette arborescence est une cible logique, pas une obligation de créer immédiat
 4. Le service contrôle la surface, la couverture et les limites techniques.
 5. Le jeu présente un aperçu et les informations de disponibilité avant génération.
 
+**Prototype front-end en cours :** recherche Nominatim, fond Leaflet/OpenStreetMap, rectangle de quartier repositionnable par clic et redimensionnable avec quatre poignées. Le chargement initial interroge Overpass avec plusieurs points d'accès de repli. La limite actuelle est volontairement bornée à une zone de quartier ; le prototype ne remplace pas encore un service cartographique de production, un cache tuilé CDN ou une vérification navigateur complète.
+
 Les deux parcours convergent vers le même objet de territoire. La recherche par nom n'est donc pas une voie technique distincte de la sélection manuelle.
 
 ### 4.3 Contrat conceptuel d'un territoire
