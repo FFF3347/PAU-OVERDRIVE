@@ -39,6 +39,7 @@ Le prototype géographique dépend encore de services publics OSM/Overpass/Nomin
 
 - Compteur FPS intégré au HUD, actualisé en continu.
 - Résolution interne du Canvas ajustée automatiquement selon la cadence mesurée : baisse progressive si elle reste sous 48 FPS, remontée graduelle au-dessus de 57 FPS.
+- Densité des arbres affichés, détails du sol et particules de pluie réduits automatiquement lorsque la cadence chute, puis restaurés progressivement.
 - Échelle de rendu bornée entre 55 % et 100 % de la résolution d'écran (avec prise en compte du ratio de pixels de l'appareil) ; le jeu conserve ainsi une interface nette tout en réduisant la charge graphique lorsque nécessaire.
 
 ## Modes de jeu
