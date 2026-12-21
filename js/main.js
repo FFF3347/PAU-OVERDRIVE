@@ -108,14 +108,15 @@ function dinosaurSprite(q,type='trex',seed=0,walk=0,dir=1){
   facet([[-5,1],[-3,1],[-3,3+gait],[-6,3+gait]],dark);facet([[4,1],[6,1],[7,3+other],[4,3+other]],mid);eye(14,-17);
  }
 }
-function drawTreeSprite(q,type='broadleaved'){
- const k=2*clamp(z,.45,2.2),conifer=/needle|conifer|evergreen/i.test(type);
- ctx.fillStyle='#10251e88';ctx.beginPath();ctx.ellipse(q.x+1.1*k,q.y+3.4*k,5.3*k,2.5*k,0,0,TAU);ctx.fill();
- ctx.strokeStyle='#654b32';ctx.lineWidth=Math.max(.7,1.3*k);ctx.beginPath();ctx.moveTo(q.x,q.y+2*k);ctx.lineTo(q.x,q.y-2.2*k);ctx.stroke();
- const facet=(cx,cy,rx,ry,fill,seed)=>{ctx.fillStyle=fill;ctx.beginPath();for(let i=0;i<9;i++){const a=-Math.PI/2+i*TAU/8,variation=1+Math.sin(i*7.13+seed)*.13,x=cx+Math.cos(a)*rx*variation,y=cy+Math.sin(a)*ry*variation;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.closePath();ctx.fill()};
+function drawTreeSprite(q,type='broadleaved',targetCtx=context,zoom=zoom){
+ const context=targetCtx;
+ const k=2*clamp(zoom,.45,2.2),conifer=/needle|conifer|evergreen/i.test(type);
+ context.fillStyle='#10251e88';context.beginPath();context.ellipse(q.x+1.1*k,q.y+3.4*k,5.3*k,2.5*k,0,0,TAU);context.fill();
+ context.strokeStyle='#654b32';context.lineWidth=Math.max(.7,1.3*k);context.beginPath();context.moveTo(q.x,q.y+2*k);context.lineTo(q.x,q.y-2.2*k);context.stroke();
+ const facet=(cx,cy,rx,ry,fill,seed)=>{context.fillStyle=fill;context.beginPath();for(let i=0;i<9;i++){const a=-Math.PI/2+i*TAU/8,variation=1+Math.sin(i*7.13+seed)*.13,x=cx+Math.cos(a)*rx*variation,y=cy+Math.sin(a)*ry*variation;if(i===0)context.moveTo(x,y);else context.lineTo(x,y)}context.closePath();context.fill()};
  if(conifer){
-  for(let j=0;j<3;j++){const yy=q.y-2.2*k+j*2.35*k,ww=(5-j*.7)*k;ctx.fillStyle=['#214c35','#2d6540','#3d7848'][j];ctx.beginPath();ctx.moveTo(q.x,yy-5.5*k);ctx.lineTo(q.x-ww,yy+2.3*k);ctx.lineTo(q.x+ww,yy+2.3*k);ctx.closePath();ctx.fill();ctx.strokeStyle='#173e2c';ctx.lineWidth=.55*k;ctx.stroke()}
-  ctx.fillStyle='#8aaa62';ctx.beginPath();ctx.moveTo(q.x-1.1*k,q.y-4.1*k);ctx.lineTo(q.x+.3*k,q.y-5.4*k);ctx.lineTo(q.x+1.2*k,q.y-3.8*k);ctx.closePath();ctx.fill();
+  for(let j=0;j<3;j++){const yy=q.y-2.2*k+j*2.35*k,ww=(5-j*.7)*k;context.fillStyle=['#214c35','#2d6540','#3d7848'][j];context.beginPath();context.moveTo(q.x,yy-5.5*k);context.lineTo(q.x-ww,yy+2.3*k);context.lineTo(q.x+ww,yy+2.3*k);context.closePath();context.fill();context.strokeStyle='#173e2c';context.lineWidth=.55*k;context.stroke()}
+  context.fillStyle='#8aaa62';context.beginPath();context.moveTo(q.x-1.1*k,q.y-4.1*k);context.lineTo(q.x+.3*k,q.y-5.4*k);context.lineTo(q.x+1.2*k,q.y-3.8*k);context.closePath();context.fill();
  }else{
   facet(q.x,q.y-2.7*k,5.4*k,5*k,'#214b34',q.x*.17+q.y*.11);
   facet(q.x-1.7*k,q.y-4.2*k,3.8*k,3.5*k,'#356b40',q.x*.13);
@@ -129,10 +130,8 @@ function treeSprite(q,type='broadleaved'){
  let sprite=treeSpriteCache.get(key);
  if(!sprite){
   const canvas=document.createElement('canvas');canvas.width=48;canvas.height=52;
-  const previousCtx=ctx,previousZ=z;
-  ctx=canvas.getContext('2d');z=1;
-  drawTreeSprite({x:24,y:25},key);
-  ctx=previousCtx;z=previousZ;
+  const spriteCtx=canvas.getContext('2d');
+  drawTreeSprite({x:24,y:25},key,spriteCtx,1);
   sprite=canvas;treeSpriteCache.set(key,sprite);
  }
  const scale=clamp(z,.45,2.2);
