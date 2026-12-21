@@ -35,6 +35,12 @@ Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dé
 
 Le prototype géographique dépend encore de services publics OSM/Overpass/Nominatim et de services externes. Ils ne constituent pas une infrastructure garantie ni une API commerciale gratuite et illimitée. La version desktop actuelle reste connectée pour les fonctions cartographiques.
 
+## Performances graphiques
+
+- Compteur FPS intégré au HUD, actualisé en continu.
+- Résolution interne du Canvas ajustée automatiquement selon la cadence mesurée : baisse progressive si elle reste sous 48 FPS, remontée graduelle au-dessus de 57 FPS.
+- Échelle de rendu bornée entre 55 % et 100 % de la résolution d'écran (avec prise en compte du ratio de pixels de l'appareil) ; le jeu conserve ainsi une interface nette tout en réduisant la charge graphique lorsque nécessaire.
+
 ## Modes de jeu
 
 ### Conduite libre
