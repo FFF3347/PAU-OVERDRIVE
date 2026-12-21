@@ -23,9 +23,10 @@ function node(m,x,y){let k=Math.round(x*2)+','+Math.round(y*2);if(m.nodeMap.has(
 function edge(m,a,b,width=10,name='',structure=null){if(a===b||m.nodes[a].links.some(e=>e.to===b))return;let A=m.nodes[a],B=m.nodes[b],l=dist(A,B);if(l<1)return;let e={a,b,A,B,l,width,name,...(structure||{})};m.edges.push(e);A.links.push({to:b,e});B.links.push({to:a,e});}
 function bbox(poly){return {minX:Math.min(...poly.map(p=>p.x)),maxX:Math.max(...poly.map(p=>p.x)),minY:Math.min(...poly.map(p=>p.y)),maxY:Math.max(...poly.map(p=>p.y))}}
 function forestTreePoints(v){if(v.trees)return v.trees;const wooded=/^(forest|wood|orchard)$/.test(v.type||'');if(!wooded||!v.poly||v.poly.length<3)return v.trees=[];const step=v.type==='orchard'?10.5:13.5,trees=[];let index=0;for(let x=v.minX+step*.5;x<v.maxX&&trees.length<900;x+=step){for(let y=v.minY+step*.5;y<v.maxY&&trees.length<900;y+=step){const h=Math.abs(Math.sin(x*12.9898+y*78.233)*43758.5453)%1,xx=x+(h-.5)*step*.48,yy=y+(Math.abs(Math.sin(y*39.346+x*11.135)*96321.912)%1-.5)*step*.48;if(h>.14&&inPoly({x:xx,y:yy},v.poly)){trees.push({x:xx,y:yy,type:v.type==='orchard'?'broadleaved':(index++%5===0?'needleleaved':'broadleaved')})}}}v.trees=trees;return trees}
-function meadowDinoPoints(v){if(v.dinos)return v.dinos;if(!/^(grass|meadow|grassland)$/.test(v.type||'')||!v.poly||v.poly.length<3)return v.dinos=[];const span=Math.max(v.maxX-v.minX,v.maxY-v.minY),target=span>110?2:1,step=12,points=[];for(let x=v.minX+step*.5;x<v.maxX&&points.length<target;x+=step){for(let y=v.minY+step*.5;y<v.maxY&&points.length<target;y+=step){const seed=Math.abs(Math.sin(x*17.17+y*41.73)*96321.7)%1;if(inPoly({x,y},v.poly)&&seed>.32)points.push({x,y,type:points.length%2?'triceratops':'trex',seed})}}if(!points.length){const c={x:(v.minX+v.maxX)/2,y:(v.minY+v.maxY)/2};if(inPoly(c,v.poly))points.push({...c,type:'trex',seed:.5});else{for(let i=0;i<v.poly.length&&!points.length;i++){const a=v.poly[i],b=v.poly[(i+1)%v.poly.length],p={x:(a.x+b.x+c.x)/3,y:(a.y+b.y+c.y)/3};if(inPoly(p,v.poly))points.push({...p,type:'trex',seed:.5})}}}v.dinos=points;return points}
+function dinosaurSpecies(seed){const types=['trex','triceratops','utahraptor','carnotaurus','spinosaurus','ankylosaurus','parasaurolophus','stego','brachio'];return types[Math.min(types.length-1,Math.floor((seed||0)*types.length))]}
+function meadowDinoPoints(v){if(v.dinos)return v.dinos;if(!/^(grass|meadow|grassland)$/.test(v.type||'')||!v.poly||v.poly.length<3)return v.dinos=[];const span=Math.max(v.maxX-v.minX,v.maxY-v.minY),target=span>110?2:1,step=12,points=[];for(let x=v.minX+step*.5;x<v.maxX&&points.length<target;x+=step){for(let y=v.minY+step*.5;y<v.maxY&&points.length<target;y+=step){const seed=Math.abs(Math.sin(x*17.17+y*41.73)*96321.7)%1;if(inPoly({x,y},v.poly)&&seed>.32)points.push({x,y,type:dinosaurSpecies(seed),seed})}}if(!points.length){const c={x:(v.minX+v.maxX)/2,y:(v.minY+v.maxY)/2};if(inPoly(c,v.poly))points.push({...c,type:'trex',seed:.5});else{for(let i=0;i<v.poly.length&&!points.length;i++){const a=v.poly[i],b=v.poly[(i+1)%v.poly.length],p={x:(a.x+b.x+c.x)/3,y:(a.y+b.y+c.y)/3};if(inPoly(p,v.poly))points.push({...p,type:'trex',seed:.5})}}}v.dinos=points;return points}
 function meadowDinoPose(dino,poly){const t=elapsed*.28+(dino.seed||0)*TAU,r=dino.walkRadius||4.5,phase=t*.72+(dino.seed||0)*3;let x=dino.x+Math.sin(t)*r,y=dino.y+Math.sin(phase)*r*.42;if(!inPoly({x,y},poly)){x=dino.x+Math.sin(t)*r*.22;y=dino.y+Math.sin(phase)*r*.18}return{x,y,walk:t*5,dir:Math.cos(t)>=0?1:-1}}
-function parkDinoPoints(poly){if(poly._dinos)return poly._dinos;const b=bbox(poly),span=Math.max(b.maxX-b.minX,b.maxY-b.minY),target=span>100?2:1,points=[];for(let x=b.minX+9;x<b.maxX&&points.length<target;x+=18)for(let y=b.minY+9;y<b.maxY&&points.length<target;y+=18){const seed=Math.abs(Math.sin(x*17.17+y*41.73)*96321.7)%1,p={x,y};if(seed>.2&&inPoly(p,poly))points.push({...p,type:points.length%2?'triceratops':'trex',seed})}if(!points.length){const c={x:(b.minX+b.maxX)/2,y:(b.minY+b.maxY)/2};if(inPoly(c,poly))points.push({...c,type:'trex',seed:.5})}poly._dinos=points;return points}
+function parkDinoPoints(poly){if(poly._dinos)return poly._dinos;const b=bbox(poly),span=Math.max(b.maxX-b.minX,b.maxY-b.minY),target=span>100?2:1,points=[];for(let x=b.minX+9;x<b.maxX&&points.length<target;x+=18)for(let y=b.minY+9;y<b.maxY&&points.length<target;y+=18){const seed=Math.abs(Math.sin(x*17.17+y*41.73)*96321.7)%1,p={x,y};if(seed>.2&&inPoly(p,poly))points.push({...p,type:dinosaurSpecies(seed),seed})}if(!points.length){const c={x:(b.minX+b.maxX)/2,y:(b.minY+b.maxY)/2};if(inPoly(c,poly))points.push({...c,type:'trex',seed:.5})}poly._dinos=points;return points}
 function checkDinosaurRewards(){
  const check=(dino,pose)=>{
   if(!screenVisible(pose,42)){dino.rewardedOnScreen=false;return}
@@ -36,31 +37,73 @@ function checkDinosaurRewards(){
  for(const dino of fallbackDinos){const t=elapsed*.24+dino.seed*TAU;check(dino,{x:dino.x+Math.sin(t)*3.2,y:dino.y+Math.cos(t*1.3)*1.8})}
 }
 function dinosaurSprite(q,type='trex',seed=0,walk=0,dir=1){
- const k=clamp(z*1.55,3.2,13),body=seed>.84?'#c28b45':'#6da85b',light=seed>.84?'#e4b96c':'#a6cb70',mid=seed>.84?'#956333':'#477d49',dark=seed>.84?'#654525':'#294f35';
- const facet=(pts,fill,stroke=dark)=>{ctx.beginPath();ctx.moveTo(q.x+pts[0][0]*k*dir,q.y+pts[0][1]*k);for(let i=1;i<pts.length;i++)ctx.lineTo(q.x+pts[i][0]*k*dir,q.y+pts[i][1]*k);ctx.closePath();ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=Math.max(.8,k*.09);ctx.lineJoin='miter';ctx.stroke()};
- const gait=Math.sin(walk)*.42,other=Math.sin(walk+Math.PI)*.42;
- ctx.fillStyle='#10251e99';ctx.beginPath();ctx.ellipse(q.x+1.5*k,q.y+2.9*k,8*k,2.2*k,0,0,TAU);ctx.fill();
+ const k=clamp(z*1.55,3.2,13),palette={
+  trex:['#668f4d','#a9c77a','#426d3d','#294b31'],
+  triceratops:['#8b9b61','#c4c58a','#63734a','#3e5035'],
+  utahraptor:['#b17b4e','#dfb77b','#815538','#4d382b'],
+  carnotaurus:['#b85f4e','#e39a70','#8d443d','#512f32'],
+  spinosaurus:['#4f8d91','#91c1ad','#34676f','#244b54'],
+  ankylosaurus:['#8a9360','#c1bd83','#687344','#424d31'],
+  parasaurolophus:['#7c9b8b','#b8d2b0','#52796e','#34554d'],
+  stego:['#72945a','#b9c982','#526f42','#354e32'],
+  brachio:['#a28a58','#d4bd83','#786641','#4d4432']
+ }[type]||['#668f4d','#a9c77a','#426d3d','#294b31'];
+ const [body,light,mid,dark]=palette;
+ const facet=(pts,fill,stroke=dark)=>{ctx.beginPath();ctx.moveTo(q.x+pts[0][0]*k*dir,q.y+pts[0][1]*k);for(let i=1;i<pts.length;i++)ctx.lineTo(q.x+pts[i][0]*k*dir,q.y+pts[i][1]*k);ctx.closePath();ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=Math.max(.65,k*.075);ctx.lineJoin='miter';ctx.stroke()};
+ const gait=Math.sin(walk)*.5,other=Math.sin(walk+Math.PI)*.5;
+ const shadow=(rx=9)=>{ctx.fillStyle='#10251e88';ctx.beginPath();ctx.ellipse(q.x+1.5*k,q.y+3*k,rx*k,2*k,0,0,TAU);ctx.fill()};
+ const eye=(x,y)=>{ctx.fillStyle='#fff2d0';ctx.beginPath();ctx.arc(q.x+x*k*dir,q.y+y*k,k*.25,0,TAU);ctx.fill();ctx.fillStyle='#18251d';ctx.beginPath();ctx.arc(q.x+(x+.06)*k*dir,q.y+y*k,k*.12,0,TAU);ctx.fill()};
+ shadow(type==='brachio'?10:type==='ankylosaurus'?10:9);
  if(type==='triceratops'){
   facet([[-5,-1],[-10,-2],[-15,-1],[-11,1],[-7,1]],dark);
   facet([[-6,-1],[-2,-3],[4,-3],[8,-1],[6,2],[-3,2]],body);
   facet([[-3,-3],[1,-4],[5,-2],[1,0]],light);
   facet([[3,-3],[6,-5],[9,-4],[11,-1],[7,1],[4,0]],mid);
-  facet([[6,-5],[8,-8],[9,-5],[8,-4]],light);
-  facet([[7,-4],[11,-7],[10,-4]],light);
-  facet([[5,-4],[3,-7],[6,-5]],light);
-  facet([[-4,1],[-3,1],[-3,2.8+gait],[-5,2.8+gait]],mid);
-  facet([[3,1],[4,1],[5,2.8+other],[3,2.8+other]],dark);
-  ctx.fillStyle='#fff4d5';ctx.beginPath();ctx.arc(q.x+8*k*dir,q.y-3.1*k,k*.22,0,TAU);ctx.fill();
- }else{
-  facet([[-5,-1],[-10,-2],[-17,-5],[-12,-1],[-7,1]],dark);
-  facet([[-6,-2],[-3,-4],[3,-4],[7,-2],[5,1],[-4,2]],body);
-  facet([[-3,-4],[1,-5],[5,-3],[1,-1]],light);
-  facet([[2,-4],[4,-7],[8,-8],[10,-6],[14,-5],[15,-3],[11,-1],[6,-1]],mid);
-  facet([[4,-6],[8,-9],[11,-7],[8,-6]],light);
-  facet([[-4,1],[-2,1],[-2,2.8+gait],[-5,2.8+gait]],dark);
-  facet([[3,1],[5,1],[7,2.8+other],[4,2.8+other]],mid);
-  facet([[1,-1],[3,0],[4,-.5]],light);
-  ctx.fillStyle='#fff4d5';ctx.beginPath();ctx.arc(q.x+10*k*dir,q.y-5.8*k,k*.22,0,TAU);ctx.fill();
+  facet([[6,-5],[8,-8],[9,-5],[8,-4]],light);facet([[7,-4],[11,-7],[10,-4]],light);facet([[5,-4],[3,-7],[6,-5]],light);
+  facet([[-4,1],[-3,1],[-3,2.8+gait],[-5,2.8+gait]],mid);facet([[3,1],[4,1],[5,2.8+other],[3,2.8+other]],dark);eye(8,-3.1);
+ }else if(type==='trex'){
+  facet([[-5,-1],[-10,-2],[-17,-5],[-12,-1],[-7,1]],dark);facet([[-6,-2],[-3,-4],[3,-4],[7,-2],[5,1],[-4,2]],body);
+  facet([[-3,-4],[1,-5],[5,-3],[1,-1]],light);facet([[2,-4],[4,-7],[8,-8],[10,-6],[14,-5],[15,-3],[11,-1],[6,-1]],mid);
+  facet([[4,-6],[8,-9],[11,-7],[8,-6]],light);facet([[-4,1],[-2,1],[-2,2.8+gait],[-5,2.8+gait]],dark);facet([[3,1],[5,1],[7,2.8+other],[4,2.8+other]],mid);
+  facet([[1,-1],[3,0],[4,-.5]],light);eye(10,-5.8);
+ }else if(type==='utahraptor'){
+  facet([[-5,-1],[-12,-2],[-20,-5],[-16,-2],[-9,1]],dark);facet([[-7,-2],[-3,-4],[3,-4],[7,-2],[5,1],[-4,2]],body);
+  facet([[-3,-4],[2,-5],[6,-3],[1,-1]],light);facet([[3,-4],[5,-7],[9,-8],[12,-6],[14,-4],[10,-2],[6,-1]],mid);
+  for(let i=0;i<5;i++)facet([[-4+i*2,-4],[-6+i*2,-7-(i%2)],[-2+i*2,-5]],i%2?light:mid);
+  facet([[-3,1],[-1,1],[0,2.5+gait],[-3,2.5+gait]],dark);facet([[3,1],[5,1],[6,2.5+other],[3,2.5+other]],mid);
+  facet([[-1,2.1+gait],[-.2,2.1+gait],[1,1.3+gait],[.2,2.7+gait]],light);facet([[5,2.1+other],[5.8,2.1+other],[7,1.3+other],[6.2,2.7+other]],light);eye(11,-5);
+ }else if(type==='carnotaurus'){
+  facet([[-5,-1],[-11,-2],[-18,-3],[-13,0],[-7,1]],dark);facet([[-7,-2],[-3,-5],[4,-4],[7,-2],[5,1],[-4,2]],body);
+  facet([[-2,-4],[2,-5],[6,-3],[2,-1]],light);facet([[3,-5],[6,-7],[10,-7],[13,-5],[14,-3],[10,-1],[6,-1]],mid);
+  facet([[7,-6],[6,-10],[8,-8],[9,-6]],light);facet([[11,-6],[13,-10],[14,-8],[13,-5]],light);
+  facet([[1,-1],[2,0],[2.5,1],[1,0]],dark);facet([[4,-1],[5,0],[5.5,1],[4,0]],dark);
+  facet([[-4,1],[-2,1],[-2,2.8+gait],[-5,2.8+gait]],dark);facet([[3,1],[5,1],[6,2.8+other],[3,2.8+other]],mid);eye(11,-4.5);
+ }else if(type==='spinosaurus'){
+  facet([[-6,-1],[-12,-2],[-19,-4],[-14,0],[-7,1]],dark);facet([[-7,-2],[-3,-4],[4,-4],[7,-2],[5,1],[-4,2]],body);
+  facet([[-3,-4],[2,-5],[6,-3],[1,-1]],light);
+  facet([[-2,-4],[-1,-10],[2,-13],[4,-9],[7,-12],[9,-5],[7,-3],[2,-3]],mid);
+  facet([[4,-4],[7,-6],[12,-6],[16,-4],[18,-2],[13,-1],[7,-1]],body);facet([[10,-5],[15,-5],[18,-3],[12,-3]],light);
+  facet([[-4,1],[-2,1],[-2,2.8+gait],[-5,2.8+gait]],dark);facet([[3,1],[5,1],[6,2.8+other],[3,2.8+other]],mid);eye(14,-4);
+ }else if(type==='ankylosaurus'){
+  facet([[-7,0],[-13,-1],[-17,0],[-13,2],[-7,2]],dark);facet([[-8,-2],[-5,-4],[5,-4],[9,-2],[8,1],[-6,2]],body);
+  facet([[-5,-4],[-1,-6],[4,-4],[1,-2]],light);
+  for(let i=0;i<5;i++){const x=-5+i*2.7;facet([[x,-3],[x+.8,-5],[x+2,-3.5],[x+1,0]],i%2?light:mid)}
+  facet([[8,-2],[11,-3],[14,-2],[16,0],[14,2],[11,1]],mid);facet([[14,-1],[17,-3],[19,-1],[17,2]],dark);
+  facet([[-5,1],[-2,1],[-2,2.7+gait],[-5,2.7+gait]],dark);facet([[4,1],[6,1],[7,2.7+other],[4,2.7+other]],mid);eye(8,-2);
+ }else if(type==='parasaurolophus'){
+  facet([[-6,-1],[-12,-2],[-19,-3],[-14,0],[-7,1]],dark);facet([[-6,-2],[-2,-4],[4,-4],[7,-2],[5,1],[-4,2]],body);
+  facet([[-2,-4],[2,-5],[5,-3],[1,-1]],light);facet([[3,-4],[6,-7],[9,-8],[12,-6],[13,-4],[10,-2],[6,-1]],mid);
+  facet([[8,-7],[10,-11],[14,-13],[16,-12],[14,-10],[11,-8]],light);
+  facet([[-3,1],[-1,1],[-1,2.8+gait],[-4,2.8+gait]],dark);facet([[4,1],[6,1],[7,2.8+other],[4,2.8+other]],mid);eye(11,-5);
+ }else if(type==='stego'){
+  facet([[-7,-1],[-13,-2],[-19,-2],[-14,0],[-8,1]],dark);facet([[-7,-2],[-4,-4],[5,-4],[8,-2],[6,1],[-5,2]],body);
+  for(let i=0;i<6;i++){const x=-5+i*2.2,h=i%2?7:9;facet([[x,-3],[x+.9,-h],[x+2.2,-3]],i%2?light:mid)}
+  facet([[7,-3],[10,-5],[12,-3],[10,-1]],light);facet([[-5,1],[-3,1],[-3,2.8+gait],[-6,2.8+gait]],dark);facet([[4,1],[6,1],[7,2.8+other],[4,2.8+other]],mid);eye(9,-3);
+ }else if(type==='brachio'){
+  facet([[-7,-1],[-13,-2],[-18,-2],[-13,0],[-7,1]],dark);facet([[-7,-2],[-4,-4],[4,-4],[8,-2],[6,1],[-5,2]],body);
+  facet([[3,-4],[5,-8],[7,-13],[9,-17],[11,-18],[12,-15],[10,-11],[9,-6],[7,-2]],mid);
+  facet([[9,-17],[12,-20],[16,-19],[17,-17],[14,-15],[11,-15]],light);
+  facet([[-5,1],[-3,1],[-3,3+gait],[-6,3+gait]],dark);facet([[4,1],[6,1],[7,3+other],[4,3+other]],mid);eye(14,-17);
  }
 }
 function treeSprite(q,type='broadleaved'){
@@ -95,7 +138,7 @@ function makeNPC(type,edgePool=null){let e=pick(edgePool||map.edges),t=rand(),fr
 function path(start,goal){if(start===goal)return[];let q=[start],seen=new Map([[start,-1]]);for(let i=0;i<q.length&&i<18000;i++){let id=q[i];for(let l of map.nodes[id].links){if(seen.has(l.to))continue;seen.set(l.to,id);if(l.to===goal){let out=[],cur=goal;while(cur!==start){out.push(cur);cur=seen.get(cur)}return out.reverse()}q.push(l.to)}}return[]}
 function chooseTarget(from,minimum=180){let reach=[from],seen=new Set([from]);for(let i=0;i<reach.length;i++)for(let l of map.nodes[reach[i]].links)if(!seen.has(l.to)){seen.add(l.to);reach.push(l.to)}let options=reach.filter(id=>dist(map.nodes[from],map.nodes[id])>minimum);return pick(options.length?options:reach)}
 function homeRoadPoint(){if(!map?.geoOrigin||!map.edges?.length)return null;const spawn=territoryConfig?.spawn||territoryConfig?.center;if(!spawn)return null;let g=map.geoOrigin,p={x:(spawn.longitude-g.lon)*111320*g.cos,y:(g.lat-spawn.latitude)*111320},B=map.bounds;if(!B||p.x<B.minX-350||p.x>B.maxX+350||p.y<B.minY-350||p.y>B.maxY+350)return null;let best=null,bd=Infinity;for(let e of map.edges){let dx=e.B.x-e.A.x,dy=e.B.y-e.A.y,t=clamp(((p.x-e.A.x)*dx+(p.y-e.A.y)*dy)/(dx*dx+dy*dy||1),0,1),q={x:e.A.x+t*dx,y:e.A.y+t*dy},dd=dist(p,q);if(dd<bd){bd=dd;best=q}}return bd<=1200?best:null}
-function spawn(){ended=false;let B=map.bounds,center={x:(B.minX+B.maxX)/2,y:(B.minY+B.maxY)/2},home=homeRoadPoint(),origin=startPoint||home||center;let valid=map.edges.filter(e=>e.l>25&&[.16,.25,.35,.45,.55,.65,.75,.84].every(t=>!collides({x:lerp(e.A.x,e.B.x,t),y:lerp(e.A.y,e.B.y,t)})));if(!valid.length)valid=map.edges.filter(e=>e.l>7&&!collides({x:(e.A.x+e.B.x)/2,y:(e.A.y+e.B.y)/2}));let best=null,bd=Infinity;for(let e of(valid.length?valid:map.edges)){let dx=e.B.x-e.A.x,dy=e.B.y-e.A.y,t=clamp(((origin.x-e.A.x)*dx+(origin.y-e.A.y)*dy)/(dx*dx+dy*dy||1),.08,.92),q={x:lerp(e.A.x,e.B.x,t),y:lerp(e.A.y,e.B.y,t)},dd=dist(origin,q);if(dd<bd){bd=dd;best={e,q}}}let e=best.e;let heading=angle(e.A,e.B);if(Math.cos(heading)>0)heading=wrap(heading+Math.PI);player={x:best.q.x,y:best.q.y,a:heading,v:0,hp:100,boost:100,impact:0};const fx=-Math.sin(heading),fy=Math.cos(heading),hx=Math.cos(heading),hy=Math.sin(heading);fallbackDinos=[{x:player.x+hx*34+fx*13,y:player.y+hy*34+fy*13,type:'trex',seed:.31},{x:player.x+hx*39-fx*2,y:player.y+hy*39-fy*2,type:'triceratops',seed:.62},{x:player.x+hx*33-fx*16,y:player.y+hy*33-fy*16,type:'trex',seed:.91}];cam.x=player.x;cam.y=player.y;cam.rot=0;traffic=Array.from({length:12},()=>makeNPC('car',trafficEdgesNear())).filter(n=>dist(n,player)>25);police=[];heat=0;heatTimer=0;elapsed=0;clock=18.5;weather=save.weather==='rain'?'rain':save.weather==='real'?(realWeather.rain?'rain':'dry'):'dry';setMission(mode)}
+function spawn(){ended=false;let B=map.bounds,center={x:(B.minX+B.maxX)/2,y:(B.minY+B.maxY)/2},home=homeRoadPoint(),origin=startPoint||home||center;let valid=map.edges.filter(e=>e.l>25&&[.16,.25,.35,.45,.55,.65,.75,.84].every(t=>!collides({x:lerp(e.A.x,e.B.x,t),y:lerp(e.A.y,e.B.y,t)})));if(!valid.length)valid=map.edges.filter(e=>e.l>7&&!collides({x:(e.A.x+e.B.x)/2,y:(e.A.y+e.B.y)/2}));let best=null,bd=Infinity;for(let e of(valid.length?valid:map.edges)){let dx=e.B.x-e.A.x,dy=e.B.y-e.A.y,t=clamp(((origin.x-e.A.x)*dx+(origin.y-e.A.y)*dy)/(dx*dx+dy*dy||1),.08,.92),q={x:lerp(e.A.x,e.B.x,t),y:lerp(e.A.y,e.B.y,t)},dd=dist(origin,q);if(dd<bd){bd=dd;best={e,q}}}let e=best.e;let heading=angle(e.A,e.B);if(Math.cos(heading)>0)heading=wrap(heading+Math.PI);player={x:best.q.x,y:best.q.y,a:heading,v:0,hp:100,boost:100,impact:0};const fx=-Math.sin(heading),fy=Math.cos(heading),hx=Math.cos(heading),hy=Math.sin(heading);fallbackDinos=['trex','triceratops','utahraptor','carnotaurus','spinosaurus','ankylosaurus','parasaurolophus','stego','brachio'].map((type,i)=>({x:player.x+hx*(34+Math.floor(i/3)*17)+fx*((i%3)-1)*16,y:player.y+hy*(34+Math.floor(i/3)*17)+fy*((i%3)-1)*16,type,seed:(i+1)/11}));cam.x=player.x;cam.y=player.y;cam.rot=0;traffic=Array.from({length:12},()=>makeNPC('car',trafficEdgesNear())).filter(n=>dist(n,player)>25);police=[];heat=0;heatTimer=0;elapsed=0;clock=18.5;weather=save.weather==='rain'?'rain':save.weather==='real'?(realWeather.rain?'rain':'dry'):'dry';setMission(mode)}
 function setMission(m){let n=nearNode(player);mission=m==='courier'?{type:m,phase:0,target:chooseTarget(n,140),time:140,total:0}:m==='trial'?{type:m,target:chooseTarget(n,170),time:105,done:0}:m==='pursuit'?{type:m,time:60,best:0}:null;if(m==='pursuit'){heat=2;heatTimer=999;syncPolice()}}
 function syncPolice(){let want=heat?Math.min(heat+1,6):0;while(police.length<want){let p=makeNPC('cop');let candidates=map.edges.filter(e=>dist(e.A,player)>90&&dist(e.A,player)<350);if(candidates.length){let e=pick(candidates),a=e.A,b=e.B;Object.assign(p,{from:e.a,to:e.b,t:0,x:a.x,y:a.y,a:angle(a,b)})}police.push(p)}while(police.length>want)police.pop()}
 function notify(s){$('toast').textContent=s;$('toast').style.display='block';toastTime=2.8}
