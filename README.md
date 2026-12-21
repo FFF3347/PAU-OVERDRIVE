@@ -1,81 +1,78 @@
-# PAU OVERDRIVE
+# OVERDRIVE
 
-Jeu de conduite arcade 2,5D situé à Pau (France).
+Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dépôt conserve le nom historique **PAU-OVERDRIVE** ; le nom produit visé est **OVERDRIVE**.
 
-## État du projet
+## Accès et distributions
 
-- Version de départ : branche `qa/v1.6-pau` du dépôt historique [GAME-DOCK](https://github.com/FFF3347/GAME-DOCK/tree/qa/v1.6-pau).
-- Version affichée dans le jeu : 1.1.
-- Dépôt autonome : développement et évolution de PAU OVERDRIVE indépendamment de GAME-DOCK.
-- Visibilité : privée.
+| Format | Cible | État |
+|---|---|---|
+| Web | Navigateur, hébergement GitHub Pages | Disponible |
+| Web autonome | Serveur statique personnel ou autre hébergeur | Compatible : servir la racine du dépôt |
+| PC Windows | Exécutable portable x64 (Electron) | Prototype généré par GitHub Actions |
+| macOS | Application desktop | Prévu, non construit ni testé |
+| Téléphone / tablette | Navigateur mobile, approche responsive | À valider et améliorer |
+| Application mobile installable | PWA, puis wrapper natif si utile | À étudier |
 
-## Lancement
+**Version web :** https://fff3347.github.io/PAU-OVERDRIVE/
 
-Pour tester localement dans un navigateur, lancer un serveur statique à la racine (par exemple `python -m http.server 8000`) puis ouvrir `http://localhost:8000`. Les chargements cartographiques nécessitent une connexion Internet.
+**Télécharger le prototype Windows :** ouvrir [la dernière compilation](https://github.com/FFF3347/PAU-OVERDRIVE/actions/workflows/build-windows.yml), choisir une exécution réussie, puis télécharger l'artefact `OVERDRIVE-Windows-x64`. L'artefact est temporaire (14 jours). Ce n'est pas encore une version de distribution signée.
 
-Le jeu est également publié avec GitHub Pages :
-https://fff3347.github.io/PAU-OVERDRIVE/
+### Lancer sur PC
 
-## Territoire et données cartographiques
+- Web local : `python -m http.server 8000`, puis ouvrir `http://localhost:8000`.
+- Desktop développeur : installer Node.js 22+, lancer `npm install`, puis `npm start`.
+- Build portable Windows : `npm run dist:win` (Windows x64).
+- Les données cartographiques dynamiques et les services de recherche nécessitent Internet.
 
-Le territoire de référence est défini dans `data/territories/pau.json` : emprise, centre, point de départ, fuseau horaire, sources, couches et chemins des données. Le moteur et le workflow de récupération des bâtiments lisent ce manifeste plutôt que de maintenir leurs propres coordonnées Pau.
+## État actuel
 
-Le sélecteur territorial est intégré : recherche par nom, sélection manuelle sur carte et rectangle ajustable. Le chargement d'un quartier est effectué à la demande en quatre secteurs, avec cache local par territoire/emprise. Les endpoints OSM communautaires restent des sources de prototype et ne garantissent pas un service commercial illimité.
+- Jeu 2,5D Canvas : conduite libre et mode Aventure Dino.
+- Pau reste le territoire de référence, défini par `data/territories/pau.json`.
+- Sélection d'un territoire : recherche par nom, fond cartographique, zone déplaçable et ajustable.
+- Import OSM à la demande en quatre secteurs, avec endpoints de repli, déduplication et cache local des territoires.
+- Shell Electron Windows portable avec serveur HTTP local limité à loopback et configuration de fenêtre sécurisée.
+- Validation statique JavaScript, manifestes territoriaux et configuration desktop dans GitHub Actions.
 
-## Prototype desktop Windows
-
-Un shell Electron permet de tester le jeu dans une fenêtre PC. Après installation de Node.js, lancer `npm install` puis `npm start`. Le build portable Windows x64 est produit avec `npm run dist:win`. GitHub Actions publie également un artefact de test lors des PR et des changements du shell. Cette version n'est ni signée ni intégrée à Steam ; elle utilise encore les services cartographiques Internet du prototype.
+Le prototype géographique dépend encore de services publics OSM/Overpass/Nominatim et de services externes. Ils ne constituent pas une infrastructure garantie ni une API commerciale gratuite et illimitée. La version desktop actuelle reste connectée pour les fonctions cartographiques.
 
 ## Modes de jeu
 
 ### Conduite libre
-
-Le mode de conduite libre conserve l'expérience arcade habituelle : exploration de la carte de Pau, conduite et interactions avec l'environnement.
+Exploration de la carte, conduite arcade et interactions avec l'environnement.
 
 ### Aventure Dino
+- 8 œufs et 5 coffres à collecter.
+- Collection de quatre espèces : T-Rex, Tricératops, Stégosaure et Brachiosaure.
+- Garage avec couleurs et décoration à débloquer.
+- Dinosaure copilote, missions et parcours à checkpoints.
+- Progression enregistrée localement dans le navigateur ; elle n'est pas synchronisée entre appareils.
 
-Le mode **Aventure Dino** ajoute une progression ludique pensée pour les jeunes joueurs, sans vies à perdre ni pénalités :
+## Architecture et documentation
 
-- **Exploration et collecte** : 8 œufs de dinosaures et 5 coffres au trésor sont répartis sur les routes de la carte. Leur collecte rapporte respectivement 25 et 50 crédits.
-- **Collection** : carnet de quatre espèces (T-Rex, Tricératops, Stégosaure et Brachiosaure). Le Stégosaure se débloque après 3 œufs et le Brachiosaure après 6 œufs.
-- **Garage** : choix parmi sept couleurs de carrosserie ; les nouvelles couleurs coûtent 100 crédits. Une décoration dinosaure est disponible pour 150 crédits.
-- **Copilote** : sélection d'un dinosaure compagnon affiché près du véhicule.
-- **Missions** : quatre objectifs progressifs (collecter des œufs, ouvrir des coffres, découvrir des espèces et terminer un parcours), avec récompenses en crédits.
-- **Parcours** : circuit à quatre checkpoints, sans chronomètre obligatoire ; le passage d'un checkpoint recharge le boost. La réussite rapporte 150 crédits.
-
-Les crédits, objets collectés, découvertes, couleurs achetées, décoration, copilote et récompenses de missions sont conservés dans la sauvegarde locale du navigateur. La progression n'est donc pas synchronisée entre appareils ou navigateurs.
-
-Le parcours utilise les routes de la carte courante : il ne s'agit pas encore d'une aire de jeu séparée avec rampes ou tunnels dédiés. Les dinosaures débloqués dans la collection servent de compagnons ; ils ne correspondent pas à de nouveaux modèles 3D ajoutés au monde.
-
-## Données cartographiques
-
-La carte intégrée provient d'OpenStreetMap. Les empreintes de bâtiments et espaces verts sont récupérées par le workflow GitHub Actions `Fetch Pau OSM buildings`.
-
-© OpenStreetMap contributors — données sous licence Open Database License (ODbL) 1.0.
-https://www.openstreetmap.org/copyright
-
-Le fichier `data/pau-map.json` conserve également la source cartographique utilisée pour cette version.
-
-## Organisation
-
-- `index.html` : interface HTML/CSS et point d'entrée web.
-- `js/main.js` : moteur principal Canvas 2D, conduite, carte et appels réseau.
-- `adventure.js` : mode Aventure Dino (collectibles, collection, garage, copilote, missions et parcours).
-- `data/pau-touyas-osm.json` : réseau routier OpenStreetMap du périmètre Touyas.
-- `data/pau-buildings-osm.json` : empreintes de bâtiments, parcs et eau, générées par GitHub Actions depuis OpenStreetMap.
-- `README.md` : documentation du projet.
-- `docs/architecture-overdrive.md` : architecture cible pour l'évolution vers OVERDRIVE (territoires au choix, cartes chargées à la demande et multijoueur).
-- `docs/audit-technique-initial.md` : inventaire technique initial et dépendances actuelles à Pau.
-
-## Évolution vers OVERDRIVE
-
-Le projet explore une évolution vers un jeu de conduite arcade multijoueur permettant de rechercher une ville par son nom, de sélectionner un quartier sur une carte interactive et de charger les données géographiques à la demande.
-
-Cette évolution est documentée et planifiée, mais n'est pas encore implémentée. La version Pau actuelle reste la version de référence pendant la migration.
+- `index.html` : interface web et point d'entrée.
+- `js/main.js` : moteur principal Canvas 2D.
+- `adventure.js` : mode Aventure Dino.
+- `electron/main.cjs` : shell desktop Electron.
+- `data/territories/` : manifestes territoriaux.
+- `data/` : données géographiques et assets Pau.
+- `scripts/` : validation et préparation des assets desktop.
+- `docs/architecture-overdrive.md` : architecture cible et stratégie de migration.
+- `docs/distribution-and-platforms.md` : stratégie multi-appareils et multi-formats.
+- `docs/audit-technique-initial.md` : audit technique historique.
 
 ## Principes de développement
 
-- Préserver l'autonomie du jeu.
-- Tester le fonctionnement hors connexion après chaque évolution.
-- Vérifier le rendu et les commandes sur écran tactile, notamment sur iPhone.
-- Ne pas réintégrer dans GAME-DOCK sans validation explicite.
+1. Un même cœur de jeu et des interfaces adaptées aux différents supports.
+2. Préserver la version web GitHub Pages et permettre l'auto-hébergement statique.
+3. Garder la distribution desktop indépendante du mode web.
+4. Ne pas confondre hébergement du jeu et serveur multijoueur : le second sera un service distinct.
+5. Conserver les sauvegardes locales existantes pendant la migration.
+6. Tester sur écran tactile, clavier/souris et manette avant d'annoncer une compatibilité.
+7. Ne pas engager de frais, comptes externes ou publication commerciale sans validation.
+
+## Données et attribution
+
+Les données OpenStreetMap sont sous licence ODbL 1.0 ; afficher l'attribution requise et respecter les obligations applicables. Certaines couches peuvent provenir d'autres sources (notamment IGN et données ouvertes Enedis) et conservent leurs propres conditions.
+
+- © OpenStreetMap contributors — https://www.openstreetmap.org/copyright
+- IGN — https://www.ign.fr/
