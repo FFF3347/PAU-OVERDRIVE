@@ -129,8 +129,8 @@ function treeSprite(q,type='broadleaved'){
  const key=/needle|conifer|evergreen/i.test(type)?'conifer':'broadleaved';
  let sprite=treeSpriteCache.get(key);
  if(!sprite){
-  const canvas=document.createElement('canvas');canvas.width=48;canvas.height=52;
-  const spriteCtx=canvas.getContext('2d');
+  const canvas=document.createElement('canvas');canvas.width=96;canvas.height=104;
+  const spriteCtx=canvas.getContext('2d');spriteCtx.scale(2,2);
   drawTreeSprite({x:24,y:25},key,spriteCtx,1);
   sprite=canvas;treeSpriteCache.set(key,sprite);
  }
