@@ -156,7 +156,7 @@ Le serveur ne doit pas transmettre toutes les données cartographiques à chaque
 Le jeu utilise `localStorage` pour la progression et IndexedDB pour le cache cartographique. Depuis le lot de cache territorial, les cartes sont stockées sous une clé versionnée par identifiant de territoire et emprise géographique ; huit territoires récents sont conservés. Une carte Pau déjà mise en cache peut être restaurée si son fichier réseau est inaccessible. Le modèle cible doit encore distinguer :
 - sauvegarde locale de profil et préférences ;
 - progression synchronisée côté compte, si le joueur est connecté ;
-- cache cartographique IndexedDB indexé par territoire et emprise géographique ; le prototype conserve les huit territoires les plus récents et réutilise le cache exact avant de solliciter Overpass ;
+- cache de tuiles à terme, indexé par territoire, version et identifiant de tuile ;
 - cache HTTP avec durée de validité et contrôle d'intégrité.
 
 Le mode de fonctionnement visé est **connecté pour rechercher et télécharger les cartes**. Le cache permet de ne pas re-télécharger inutilement les tuiles déjà obtenues. Il ne faut pas promettre un mode hors ligne complet tant que les règles de cache, les sessions et les droits des fournisseurs n'ont pas été conçus et testés.
