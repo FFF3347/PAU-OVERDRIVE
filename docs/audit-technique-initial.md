@@ -65,6 +65,12 @@ Ces éléments ne doivent pas être supprimés brutalement. Ils doivent être re
 
 Cet inventaire est statique : il ne remplace pas encore un audit d'exécution dans plusieurs navigateurs, un profilage de performances ou des tests automatisés.
 
-## 6. Prochaine étape recommandée
+## 6. Résultat du lot 2 — manifeste territorial
 
-Créer un manifeste de territoire Pau et une interface de chargement générique, sans changer l'apparence ni le gameplay. Cette première extraction permettra de démontrer que la carte de Pau peut être chargée par le même mécanisme que les futures cartes.
+Le manifeste `data/territories/pau.json` devient la source de vérité pour l'emprise, le centre, le point de départ, le fuseau horaire, les couches et les chemins des données. Le moteur et le workflow de génération des bâtiments consomment cette configuration. Les données cartographiques locales restent les mêmes ; aucune conversion ni régénération de la carte n'est nécessaire pour cette étape.
+
+La météo, le point de départ, les requêtes OSM/IGN/Enedis et les chargements de bâtiments ne dépendent plus de coordonnées Pau dupliquées dans le moteur. La clé de sauvegarde existante et les identifiants de véhicules sont conservés.
+
+## 7. Limite assumée et étape suivante
+
+Le jeu démarre encore sur le territoire Pau défini par défaut et utilise ses ressources locales. La recherche d'une ville, la sélection d'un quartier et le téléchargement d'un territoire inédit restent le lot 3. Le présent lot ne prétend donc pas encore rendre n'importe quelle ville jouable.
