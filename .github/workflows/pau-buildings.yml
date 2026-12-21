@@ -124,6 +124,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BUILDINGS_OUTPUT=$(python -c 'import json; print(json.load(open("data/territories/pau.json", encoding="utf-8"))["data"]["buildings"].removeprefix("./"))')
           git add "$BUILDINGS_OUTPUT"
           if git diff --cached --quiet; then
             echo "No map data changes."
