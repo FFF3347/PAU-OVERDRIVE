@@ -31,8 +31,15 @@ function meadowDinoPose(dino,poly){const t=elapsed*.28+(dino.seed||0)*TAU,r=dino
 function parkDinoPoints(poly){if(poly._dinos)return poly._dinos;const b=bbox(poly),span=Math.max(b.maxX-b.minX,b.maxY-b.minY),target=span>190?5:span>125?4:span>65?3:1,candidates=[];for(let x=b.minX+8;x<b.maxX;x+=17)for(let y=b.minY+8;y<b.maxY;y+=17){const seed=Math.abs(Math.sin(x*17.17+y*41.73)*96321.7)%1,p={x,y};if(seed>.16&&inPoly(p,poly))candidates.push({...p,type:dinosaurSpecies(seed),seed})}const points=spreadDinoCandidates(candidates,target,24);if(!points.length){const c={x:(b.minX+b.maxX)/2,y:(b.minY+b.maxY)/2};if(inPoly(c,poly))points.push({...c,type:'trex',seed:.5})}poly._dinos=points;return points}
 function checkDinosaurRewards(){
  const check=(dino,pose)=>{
-  if(!screenVisible(pose,42)){dino.rewardedOnScreen=false;return}
-  if(!dino.rewardedOnScreen&&dist(player,pose)<8.5){dino.rewardedOnScreen=true;reward(10,'Dinosaure traversé !')}
+  if(!screenVisible(pose,42)){dino.touchingPlayer=false;return}
+  const separation=dist(player,pose);
+  if(separation>12){dino.touchingPlayer=false;return}
+  if(separation<9.5&&!dino.touchingPlayer&&!player.roll&&player.impact<=0){
+   dino.touchingPlayer=true;
+   const speed=Math.abs(player.v);
+   impact(clamp(4+speed*.42,4,22));
+   notify('Accident ! Collision avec un dinosaure');
+  }
  };
  for(const v of map.vegetation||[]){if(v.kind!=='area'||!v.poly||!/^(grass|meadow|grassland)$/.test(v.type||''))continue;for(const dino of meadowDinoPoints(v))check(dino,meadowDinoPose(dino,v.poly))}
  for(const p of map.parks||[])for(const dino of parkDinoPoints(p))check(dino,meadowDinoPose(dino,p));
