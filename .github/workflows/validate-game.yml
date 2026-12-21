@@ -8,6 +8,7 @@ on:
       - "js/**"
       - "electron/**"
       - "package.json"
+      - "package.json"
       - "data/territories/**"
       - "scripts/validate-game.mjs"
       - ".github/workflows/validate-game.yml"
