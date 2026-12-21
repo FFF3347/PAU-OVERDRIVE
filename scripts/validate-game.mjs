@@ -30,6 +30,7 @@ try {
     if (type && !/(javascript|ecmascript|module)/i.test(type)) continue;
     checkJavaScript(body, 'index.html inline script');
   }
+  checkJavaScript(readFileSync(join(root, 'js', 'main.js'), 'utf8'), 'js/main.js');
   checkJavaScript(readFileSync(join(root, 'adventure.js'), 'utf8'), 'adventure.js');
 
   const territoryDir = join(root, 'data', 'territories');
