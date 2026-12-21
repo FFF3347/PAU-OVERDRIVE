@@ -6,7 +6,7 @@
 
 ## 1. Vue d'ensemble
 
-Le projet est actuellement une application web monolithique. Le fichier `index.html` contient l'interface, le moteur Canvas 2D, le gameplay, la cartographie et une partie des appels réseau. `adventure.js` ajoute le mode Aventure Dino.
+Le projet est actuellement une application web monolithique. Le fichier `index.html` contient l'interface, le moteur Canvas 2D, le gameplay, la cartographie et une partie des appels réseau. Le snapshot OSM Pau de 4 466 éléments, auparavant incorporé dans le JavaScript sans être consommé, a été retiré : la carte réelle est chargée depuis le manifeste et les ressources territoriales. `adventure.js` ajoute le mode Aventure Dino.
 
 Le jeu reste une base de prototype utile. La principale dette technique pour OVERDRIVE est le couplage entre le moteur de carte et les coordonnées/données fixes de Pau, puis l'absence de services de compte et de réseau multijoueur.
 
