@@ -22,7 +22,11 @@ Le territoire de référence est défini dans `data/territories/pau.json` : empr
 
 Le sélecteur territorial est intégré : recherche par nom, sélection manuelle sur carte et rectangle ajustable. Le chargement d'un quartier est effectué à la demande en quatre secteurs, avec cache local par territoire/emprise. Les endpoints OSM communautaires restent des sources de prototype et ne garantissent pas un service commercial illimité.
 
-## Prototype desktop Windows\n\nUn shell Electron permet de tester le jeu dans une fenêtre PC. Après installation de Node.js, lancer `npm install` puis `npm start`. Le build portable Windows x64 est produit avec `npm run dist:win`. GitHub Actions publie également un artefact de test lors des PR et des changements du shell. Cette version n'est ni signée ni intégrée à Steam ; elle utilise encore les services cartographiques Internet du prototype.\n\n## Modes de jeu
+## Prototype desktop Windows
+
+Un shell Electron permet de tester le jeu dans une fenêtre PC. Après installation de Node.js, lancer `npm install` puis `npm start`. Le build portable Windows x64 est produit avec `npm run dist:win`. GitHub Actions publie également un artefact de test lors des PR et des changements du shell. Cette version n'est ni signée ni intégrée à Steam ; elle utilise encore les services cartographiques Internet du prototype.
+
+## Modes de jeu
 
 ### Conduite libre
 
