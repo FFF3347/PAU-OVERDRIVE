@@ -108,7 +108,7 @@ function dinosaurSprite(q,type='trex',seed=0,walk=0,dir=1){
   facet([[-5,1],[-3,1],[-3,3+gait],[-6,3+gait]],dark);facet([[4,1],[6,1],[7,3+other],[4,3+other]],mid);eye(14,-17);
  }
 }
-function drawTreeSprite(q,type='broadleaved',targetCtx=context,zoom=zoom){
+function drawTreeSprite(q,type='broadleaved',targetCtx=ctx,zoom=z){
  const context=targetCtx;
  const k=2*clamp(zoom,.45,2.2),conifer=/needle|conifer|evergreen/i.test(type);
  context.fillStyle='#10251e88';context.beginPath();context.ellipse(q.x+1.1*k,q.y+3.4*k,5.3*k,2.5*k,0,0,TAU);context.fill();
