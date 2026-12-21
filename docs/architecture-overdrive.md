@@ -1,0 +1,261 @@
+# OVERDRIVE — architecture cible et stratégie de migration
+
+**Statut :** proposition d'architecture, décembre 2026  
+**Base technique auditée :** PAU OVERDRIVE, branche `main`  
+**Principe :** faire évoluer le jeu existant sans interrompre la version Pau publiée ni imposer une réécriture immédiate.
+
+## 1. Vision produit
+
+OVERDRIVE est destiné à devenir un jeu de conduite arcade multijoueur dont les territoires sont choisis par les joueurs.
+
+Chaque joueur doit pouvoir :
+- rechercher une ville, une commune, un quartier ou une adresse par son nom ;
+- sélectionner ou ajuster une zone sur une carte interactive ;
+- charger les données géographiques de cette zone à la demande via Internet ;
+- rejoindre une session multijoueur utilisant exactement le même territoire et la même version de carte.
+
+Pau reste la carte de référence et la première carte de démonstration. Le nom commercial pourra évoluer séparément du nom actuel du dépôt.
+
+## 2. Principes d'architecture
+
+1. **Préserver l'existant :** ne pas supprimer la version Pau, son gameplay ni ses sauvegardes pendant les premières étapes.
+2. **Séparer les responsabilités :** moteur de jeu, données géographiques, services cartographiques, services en ligne et distribution PC doivent avoir des interfaces explicites.
+3. **Géographie indépendante :** aucune coordonnée, bbox, URL ou identifiant de ville ne doit être codé en dur dans le moteur générique.
+4. **Chargement à la demande :** le client ne télécharge que les tuiles nécessaires à la zone et au voisinage du joueur.
+5. **Versionner les territoires :** une session multijoueur référence un territoire et une version immuable de ses données.
+6. **Serveur autoritaire :** les résultats de course, récompenses, inventaires et états partagés sont validés côté serveur.
+7. **Fournisseurs interchangeables :** géocodage, données OSM, tuiles cartographiques et hébergement doivent pouvoir changer sans réécrire le jeu.
+8. **Licences et coûts maîtrisés :** ne pas dépendre des serveurs publics communautaires comme d'une infrastructure de production garantie.
+
+## 3. Architecture logique cible
+
+```text
+OVERDRIVE
+├── Clients
+│   ├── Web (prototype et accès navigateur)
+│   └── Desktop (Electron / Steam, cible PC)
+│
+├── Packages partagés
+│   ├── game-core          Conduite, physique arcade, véhicules, règles locales
+│   ├── game-renderer      Rendu monde, caméra, effets et interface graphique
+│   ├── map-engine         Graphe routier, coordonnées locales, chargement des tuiles
+│   ├── map-contracts      Modèles Territory, Tile, MapVersion et métadonnées
+│   ├── multiplayer-client Protocole réseau et interpolation des joueurs
+│   └── shared             Types, validation et utilitaires communs
+│
+├── Services en ligne
+│   ├── api                Comptes, profils, progression et catalogue des territoires
+│   ├── map-service        Recherche, géocodage, validation et génération des cartes
+│   ├── tile-storage       Stockage et distribution des tuiles versionnées
+│   └── session-server     Matchmaking, sessions et simulation réseau autoritaire
+│
+└── Données
+    ├── PostgreSQL + PostGIS (catalogue géographique et index spatiaux)
+    └── Stockage objet / CDN (tuiles générées et versionnées)
+```
+
+Cette arborescence est une cible logique, pas une obligation de créer immédiatement tous ces dépôts, packages ou services. Le premier incrément doit rester simple : modularisation progressive dans le dépôt existant, puis extraction seulement lorsque les interfaces sont stabilisées.
+
+## 4. Parcours de sélection d'un territoire
+
+### 4.1 Recherche par nom
+
+1. Le joueur saisit un nom de ville, code postal, quartier ou adresse.
+2. Le service de géocodage renvoie des résultats normalisés : libellé, coordonnées, type et emprise disponible.
+3. Le joueur choisit un résultat.
+4. Le client affiche cette zone sur la carte interactive.
+
+### 4.2 Sélection sur carte
+
+1. Le joueur déplace et zoome la carte.
+2. Il dessine ou ajuste un rectangle/polygone de jeu.
+3. Le client envoie les coordonnées géographiques au service de carte.
+4. Le service contrôle la surface, la couverture et les limites techniques.
+5. Le jeu présente un aperçu et les informations de disponibilité avant génération.
+
+Les deux parcours convergent vers le même objet de territoire. La recherche par nom n'est donc pas une voie technique distincte de la sélection manuelle.
+
+### 4.3 Contrat conceptuel d'un territoire
+
+```json
+{
+  "territoryId": "stable-id",
+  "displayName": "Pau — centre",
+  "bounds": {
+    "south": 43.30,
+    "west": -0.38,
+    "north": 43.36,
+    "east": -0.27
+  },
+  "mapVersion": "version-id",
+  "dataLicense": "ODbL-1.0",
+  "attribution": "© OpenStreetMap contributors"
+}
+```
+
+Exemple de structure uniquement : les coordonnées ci-dessus illustrent le format et ne définissent pas les limites d'un futur territoire commercial.
+
+## 5. Pipeline cartographique
+
+Le pipeline de génération doit être côté service, pas dans la boucle de rendu du jeu.
+
+1. **Résoudre la zone :** normaliser la bbox ou le polygone et appliquer des limites de taille.
+2. **Collecter :** obtenir les routes, bâtiments et autres couches utiles auprès de fournisseurs autorisés.
+3. **Normaliser :** convertir les géométries, attributs et systèmes de coordonnées dans un format interne stable.
+4. **Nettoyer :** filtrer les voies non jouables, corriger les géométries invalides et gérer les éléments incomplets.
+5. **Projeter :** convertir les coordonnées géographiques vers un repère local métrique adapté à la zone.
+6. **Construire le graphe :** nœuds, segments, intersections, sens de circulation disponibles et propriétés de route.
+7. **Tuiler :** découper les données en secteurs spatiaux avec identifiants déterministes.
+8. **Versionner :** publier un manifeste immuable associant territoire, version, attribution, licence et liste des tuiles.
+9. **Distribuer :** fournir manifeste et tuiles via HTTP(S), idéalement depuis un stockage objet/CDN.
+10. **Charger :** le client charge d'abord la tuile du joueur, puis les voisines nécessaires, et libère les secteurs éloignés.
+
+### Tuiles et niveaux de détail
+
+La taille de tuile doit être déterminée par des mesures, et non figée dès maintenant. Des tailles initiales de 250 à 500 mètres peuvent servir d'hypothèse de prototype. La densité urbaine, la complexité des bâtiments et le débit réseau détermineront le choix final.
+
+Chaque tuile doit porter au minimum :
+- son identifiant spatial et sa version ;
+- son système de coordonnées / origine locale ;
+- les segments routiers et intersections ;
+- les bâtiments et couches de décor disponibles ;
+- les références de provenance et de licence ;
+- une empreinte de contenu permettant cache et vérification d'intégrité.
+
+Les détails visuels doivent être simplifiés à distance. Le chargement progressif doit éviter les blocages de la boucle de jeu.
+
+## 6. Contrat de carte et compatibilité multijoueur
+
+Une session référence au minimum :
+- `territoryId` ;
+- `mapVersion` ;
+- `rulesetVersion` ;
+- `sessionId`.
+
+Un client ne rejoint pas une session tant qu'il ne dispose pas de la version cartographique requise. Si elle manque, il télécharge les tuiles nécessaires avant de rejoindre.
+
+La version de carte ne doit pas être remplacée sous une session active. Une mise à jour crée une nouvelle version ; les sessions existantes terminent avec leur version initiale.
+
+## 7. Multijoueur — cible de départ
+
+Pour le premier prototype réseau :
+- sessions privées, puis publiques ;
+- cible initiale de 4 à 8 joueurs par session, à valider par tests ;
+- WebSocket ou protocole temps réel équivalent ;
+- serveur autoritaire pour état partagé, validation des courses et récompenses ;
+- interpolation côté client pour l'affichage fluide des autres véhicules ;
+- prédiction locale limitée pour le véhicule du joueur ;
+- reconnexion et gestion explicite des pertes réseau.
+
+Le serveur ne doit pas transmettre toutes les données cartographiques à chaque joueur : il transmet les états dynamiques de session. Les cartes statiques sont chargées depuis le service cartographique et mises en cache côté client.
+
+## 8. Stockage local et cache
+
+Le jeu actuel utilise `localStorage` pour la progression et IndexedDB pour une carte mise en cache sous une clé unique. Le modèle cible doit distinguer :
+- sauvegarde locale de profil et préférences ;
+- progression synchronisée côté compte, si le joueur est connecté ;
+- cache de tuiles indexé par territoire, version et identifiant de tuile ;
+- cache HTTP avec durée de validité et contrôle d'intégrité.
+
+Le mode de fonctionnement visé est **connecté pour rechercher et télécharger les cartes**. Le cache permet de ne pas re-télécharger inutilement les tuiles déjà obtenues. Il ne faut pas promettre un mode hors ligne complet tant que les règles de cache, les sessions et les droits des fournisseurs n'ont pas été conçus et testés.
+
+## 9. Technologies proposées — à valider par prototypes
+
+| Domaine | Candidat | Décision |
+|---|---|---|
+| Application PC | Electron | Cible probable pour réutiliser le web ; à prototyper |
+| Rendu 3D | Three.js / WebGL | Évaluation nécessaire ; le moteur actuel est Canvas 2D |
+| Carte de sélection | MapLibre GL JS | Candidat pour recherche visuelle et sélection |
+| Données routières | OpenStreetMap | Source possible, sous réserve de licence et d'infrastructure |
+| Géocodage | Fournisseur interchangeable | Ne pas dépendre du Nominatim public en production |
+| Backend | Node.js / TypeScript | Candidat cohérent avec le code existant |
+| Données spatiales | PostgreSQL + PostGIS | Candidat pour emprises, recherche spatiale et catalogue |
+| Temps réel | WebSocket | Candidat pour sessions initiales |
+| Tuiles | Stockage objet + CDN | À choisir selon coûts et volume |
+
+Ces choix ne sont pas des dépendances installées ni des services déjà déployés. Aucun compte, abonnement ou coût d'infrastructure ne doit être engagé avant les prototypes et une estimation de charge.
+
+## 10. Données géographiques, licences et exploitation
+
+OpenStreetMap est sous ODbL. L'utilisation doit afficher une attribution visible et respecter les obligations applicables aux bases dérivées ou redistribuées. Le traitement juridique exact dépendra de la façon dont les données sont transformées et fournies avec le jeu.
+
+Les serveurs publics de tuiles et de géocodage communautaires ne constituent pas une API de production gratuite et illimitée. Le projet devra choisir un fournisseur dont les conditions autorisent l'usage commercial, ou héberger les données nécessaires.
+
+Les couches relief, bâtiments, végétation, orthophotographies et points d'intérêt peuvent relever de sources et licences différentes. Chaque couche doit avoir une provenance et des conditions enregistrées séparément.
+
+## 11. Sécurité, fiabilité et coûts
+
+- Validation côté serveur des entrées géographiques et de la taille des zones.
+- Limitation de débit sur recherche et génération.
+- Mise en file des générations coûteuses et déduplication des demandes identiques.
+- Cache partagé des territoires déjà générés.
+- Limites de surface et de complexité par requête.
+- Mesure des coûts de génération, stockage, transfert et sessions.
+- Journaux techniques sans données personnelles superflues.
+- Versionnement et possibilité de retirer une source devenue indisponible.
+
+## 12. Plan de migration incrémental
+
+### Lot 1 — Fondation documentaire (présente PR)
+- Documenter l'architecture cible et les contrats conceptuels.
+- Inventorier les composants actuels réutilisables et les dépendances à Pau.
+- Ne modifier aucun comportement du jeu.
+
+### Lot 2 — Séparation du territoire Pau
+- Introduire un manifeste de territoire pour Pau.
+- Remplacer progressivement les coordonnées et bbox codées en dur par une configuration de territoire.
+- Préserver exactement la carte actuelle et les sauvegardes existantes.
+- Définir les interfaces de chargement des données.
+
+### Lot 3 — Sélection et chargement d'une zone
+- Ajouter la recherche par nom et la carte interactive.
+- Définir les limites de sélection et les contrôles de disponibilité.
+- Charger une zone OSM générique par service.
+- Tester Pau puis une seconde ville et une commune rurale.
+
+### Lot 4 — Tuilage et performances
+- Générer des tuiles versionnées.
+- Charger/décharger progressivement autour du joueur.
+- Mettre en place le cache par territoire/version/tuile.
+- Mesurer performances, latence et volume téléchargé.
+
+### Lot 5 — Prototype graphique PC
+- Évaluer Three.js par rapport au rendu Canvas existant.
+- Construire une scène test à partir des mêmes données géographiques.
+- Mesurer le coût de migration avant toute décision de réécriture.
+
+### Lot 6 — Comptes et multijoueur
+- Ajouter profils, sessions et matchmaking.
+- Synchroniser les véhicules sur une même version de carte.
+- Tester d'abord 4 joueurs, puis augmenter la capacité si les résultats le permettent.
+
+### Lot 7 — Préparation Steam
+- Application desktop, contrôles, paramètres, sauvegardes.
+- Intégration Steamworks et succès.
+- Tests, présentation commerciale et conformité.
+
+## 13. Critères d'acceptation du prototype géographique
+
+Le prototype sera considéré concluant lorsque :
+1. Une ville peut être trouvée par recherche textuelle.
+2. La même zone peut être sélectionnée manuellement sur la carte.
+3. Le joueur peut ajuster le périmètre et visualiser sa surface.
+4. Les données routières sont chargées depuis une source générique, sans bbox Pau codée en dur.
+5. Le graphe routier généré est jouable.
+6. Le chargement d'une autre zone ne nécessite pas de modification du code.
+7. Une zone urbaine et une zone rurale sont testées.
+8. Les erreurs de fournisseur, zones vides et limites de taille sont gérées proprement.
+9. L'attribution et la provenance des données sont affichées.
+10. La version web Pau actuelle et ses sauvegardes restent fonctionnelles.
+
+## 14. Hors périmètre de cette fondation
+
+Cette documentation ne crée pas encore :
+- de serveur ou compte utilisateur ;
+- de service cartographique en production ;
+- de véritable rendu 3D ;
+- de multijoueur ;
+- de version Steam ;
+- de garantie de fonctionnement hors connexion.
+
+Ces éléments seront développés après validation des prototypes correspondants.

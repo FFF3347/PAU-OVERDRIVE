@@ -53,6 +53,14 @@ Le fichier `data/pau-map.json` conserve également la source cartographique util
 - `data/pau-touyas-osm.json` : réseau routier OpenStreetMap du périmètre Touyas.
 - `data/pau-buildings-osm.json` : empreintes de bâtiments, parcs et eau, générées par GitHub Actions depuis OpenStreetMap.
 - `README.md` : documentation du projet.
+- `docs/architecture-overdrive.md` : architecture cible pour l'évolution vers OVERDRIVE (territoires au choix, cartes chargées à la demande et multijoueur).
+- `docs/audit-technique-initial.md` : inventaire technique initial et dépendances actuelles à Pau.
+
+## Évolution vers OVERDRIVE
+
+Le projet explore une évolution vers un jeu de conduite arcade multijoueur permettant de rechercher une ville par son nom, de sélectionner un quartier sur une carte interactive et de charger les données géographiques à la demande.
+
+Cette évolution est documentée et planifiée, mais n'est pas encore implémentée. La version Pau actuelle reste la version de référence pendant la migration.
 
 ## Principes de développement
 
