@@ -13,6 +13,30 @@ Jeu de conduite arcade 2,5D situé à Pau (France).
 
 Ouvrir `index.html` dans un navigateur moderne. Le jeu est conçu pour fonctionner localement, sans serveur applicatif.
 
+Le jeu est également publié avec GitHub Pages :
+https://fff3347.github.io/PAU-OVERDRIVE/
+
+## Modes de jeu
+
+### Conduite libre
+
+Le mode de conduite libre conserve l'expérience arcade habituelle : exploration de la carte de Pau, conduite et interactions avec l'environnement.
+
+### Aventure Dino
+
+Le mode **Aventure Dino** ajoute une progression ludique pensée pour les jeunes joueurs, sans vies à perdre ni pénalités :
+
+- **Exploration et collecte** : 8 œufs de dinosaures et 5 coffres au trésor sont répartis sur les routes de la carte. Leur collecte rapporte respectivement 25 et 50 crédits.
+- **Collection** : carnet de quatre espèces (T-Rex, Tricératops, Stégosaure et Brachiosaure). Le Stégosaure se débloque après 3 œufs et le Brachiosaure après 6 œufs.
+- **Garage** : choix parmi sept couleurs de carrosserie ; les nouvelles couleurs coûtent 100 crédits. Une décoration dinosaure est disponible pour 150 crédits.
+- **Copilote** : sélection d'un dinosaure compagnon affiché près du véhicule.
+- **Missions** : quatre objectifs progressifs (collecter des œufs, ouvrir des coffres, découvrir des espèces et terminer un parcours), avec récompenses en crédits.
+- **Parcours** : circuit à quatre checkpoints, sans chronomètre obligatoire ; le passage d'un checkpoint recharge le boost. La réussite rapporte 150 crédits.
+
+Les crédits, objets collectés, découvertes, couleurs achetées, décoration, copilote et récompenses de missions sont conservés dans la sauvegarde locale du navigateur. La progression n'est donc pas synchronisée entre appareils ou navigateurs.
+
+Le parcours utilise les routes de la carte courante : il ne s'agit pas encore d'une aire de jeu séparée avec rampes ou tunnels dédiés. Les dinosaures débloqués dans la collection servent de compagnons ; ils ne correspondent pas à de nouveaux modèles 3D ajoutés au monde.
+
 ## Données cartographiques
 
 La carte intégrée provient d'OpenStreetMap. Les empreintes de bâtiments et espaces verts sont récupérées par le workflow GitHub Actions `Fetch Pau OSM buildings`.
@@ -24,7 +48,8 @@ Le fichier `data/pau-map.json` conserve également la source cartographique util
 
 ## Organisation
 
-- `index.html` : jeu autonome (interface, moteur et carte embarquée).
+- `index.html` : jeu, interface, moteur et carte embarquée.
+- `adventure.js` : mode Aventure Dino (collectibles, collection, garage, copilote, missions et parcours).
 - `data/pau-touyas-osm.json` : réseau routier OpenStreetMap du périmètre Touyas.
 - `data/pau-buildings-osm.json` : empreintes de bâtiments, parcs et eau, générées par GitHub Actions depuis OpenStreetMap.
 - `README.md` : documentation du projet.
@@ -33,4 +58,5 @@ Le fichier `data/pau-map.json` conserve également la source cartographique util
 
 - Préserver l'autonomie du jeu.
 - Tester le fonctionnement hors connexion après chaque évolution.
+- Vérifier le rendu et les commandes sur écran tactile, notamment sur iPhone.
 - Ne pas réintégrer dans GAME-DOCK sans validation explicite.
