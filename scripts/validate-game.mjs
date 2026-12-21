@@ -22,6 +22,7 @@ function checkJavaScript(source, label) {
 
 try {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
+  if (Buffer.byteLength(html, 'utf8') > 500_000) throw new Error('index.html is unexpectedly large; keep bulk map data in external assets.');
   const tags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
   for (const [, attributes, body] of tags) {
     if (/\bsrc\s*=/.test(attributes) || !body.trim()) continue;
