@@ -84,3 +84,7 @@ Les données OpenStreetMap sont sous licence ODbL 1.0 ; afficher l'attribution r
 
 - © OpenStreetMap contributors — https://www.openstreetmap.org/copyright
 - IGN — https://www.ign.fr/
+
+
+### Collision avec les dinosaures
+Chaque collision effective rapporte 25 € et déclenche un grognement synthétisé via Web Audio. Le son n'est pas répété tant que le véhicule reste au contact du même dinosaure.
