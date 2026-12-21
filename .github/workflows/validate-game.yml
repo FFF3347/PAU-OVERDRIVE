@@ -5,6 +5,7 @@ on:
     paths:
       - "index.html"
       - "adventure.js"
+      - "js/**"
       - "data/territories/**"
       - "scripts/validate-game.mjs"
       - ".github/workflows/validate-game.yml"
