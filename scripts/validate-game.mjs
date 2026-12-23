@@ -31,6 +31,7 @@ try {
     checkJavaScript(body, 'index.html inline script');
   }
   checkJavaScript(readFileSync(join(root, 'js', 'main.js'), 'utf8'), 'js/main.js');
+  checkJavaScript(readFileSync(join(root, 'sw.js'), 'utf8'), 'sw.js service worker');
   checkJavaScript(readFileSync(join(root, 'adventure.js'), 'utf8'), 'adventure.js');
   checkJavaScript(readFileSync(join(root, 'electron', 'main.cjs'), 'utf8'), 'electron/main.cjs');
   const packageJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
