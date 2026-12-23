@@ -1,0 +1,27 @@
+# OVERDRIVE — pipeline graphique
+
+## État de la refonte
+
+Le moteur de jeu principal reste un rendu Canvas 2D en 2,5D. La couche WebGL2 ajoutée est un post-traitement plein écran, optionnel et indépendant du gameplay : elle reçoit l'image du Canvas, applique les effets, puis l'affiche sur un canvas transparent superposé. Si WebGL2 n'est pas disponible ou si les shaders ne compilent pas, le rendu Canvas d'origine reste actif.
+
+### Effets temps réel actuels
+
+- Courbe de tonalité de type ACES, appliquée avec un dosage modéré pour préserver la palette stylisée.
+- Bloom léger à seuil, calculé par échantillonnage local des hautes lumières.
+- Flou directionnel écran à faible intensité, piloté par la vitesse du véhicule.
+- Accumulation temporelle très légère pour adoucir les variations d'une image à l'autre ; ce n'est pas un TAA géométrique avec vecteurs de mouvement par objet.
+- Brume colorimétrique discrète, vignettage et grain cinématographique fin.
+- Résolution liée au facteur de résolution adaptatif déjà piloté par le FPS ; le coût du bloom est réduit lorsque la cadence baisse.
+- Les effets sont appliqués à toute l'image du monde, donc routes, bâtiments, végétation, véhicules, dinosaures, météo et éclairages peints partagent le même traitement. Le HUD et la mini-carte restent nets et non post-traités.
+
+### Limites assumées
+
+Cette passe ne prétend pas ajouter un éclairage HDRI physique, des matériaux PBR, des cartes de normales/rugosité, des ombres de contact calculées depuis la géométrie, des réflexions ray-tracées ou un TAA avec reprojection : le moteur actuel ne possède ni maillage 3D ni buffers de profondeur/normales/vélocité. Les ombres et facettes existantes restent des éléments stylisés dessinés en 2D. Ces fonctionnalités appartiennent à une future migration du monde vers WebGL/Three.js avec éclairage image-based, matériaux standard/physical, shadow maps, environnement HDR, buffers G-buffer et pipeline de post-traitement dédié.
+
+### Performance et compatibilité
+
+- WebGL2 est facultatif : le jeu reste jouable sans lui.
+- Les textures sont réallouées uniquement lors d'un changement de résolution, puis mises à jour avec `texSubImage2D`.
+- Le post-traitement réutilise la résolution interne adaptative du jeu.
+- Aucun changement des fonctions de simulation, de collision, de progression, de commandes ou de sauvegarde.
+- À vérifier sur appareils réels : compatibilité WebGL2 mobile, consommation GPU, FPS et rendu des scènes nocturnes/pluvieuses.
