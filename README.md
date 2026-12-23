@@ -97,3 +97,8 @@ Chaque contact effectif rapporte 25 € et déclenche un grognement synthétisé
 
 ### HUD et bandeau de mission
 Le bandeau de mission/conduite libre est placé dans le flux normal de l'interface et non plus en superposition absolue. Il ne doit pas recouvrir les jauges d'intégrité/énergie, y compris sur les petits écrans.
+
+
+### Cache local et mode hors ligne
+
+OVERDRIVE installe un Service Worker sur HTTPS (GitHub Pages) ou localhost. Il conserve les fichiers de l'application et met en cache les réponses cartographiques Overpass/IGN pendant 14 jours (maximum 80 réponses). Les cartes importées sont également conservées dans IndexedDB. Le cache est réutilisé au prochain lancement ; les données expirées sont actualisées lorsque le réseau est disponible. Un bouton de vidage est disponible dans **Réglages**. Le premier lancement et les nouvelles zones nécessitent une connexion. Voir [le détail technique](docs/graphics-pipeline.md#cache-persistant-et-demarrage--23-decembre-2026).

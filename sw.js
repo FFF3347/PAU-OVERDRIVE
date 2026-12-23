@@ -1,0 +1,13 @@
+'use strict';
+const APP_CACHE='overdrive-app-v4';
+const DATA_CACHE='overdrive-data-v1';
+const APP_FILES=['./','./index.html','./js/main.js','./adventure.js','./data/territories/pau.json','./data/pau-map.json','./data/pau-touyas-osm.json','./data/pau-buildings-osm.json'];
+const DATA_HOSTS=['overpass-api.de','overpass.kumi.systems','overpass.private.coffee','overpass.nchc.org.tw','data.geopf.fr'];
+const DATA_TTL=14*24*60*60*1000,MAX_DATA_ENTRIES=80;
+self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(APP_CACHE);await cache.addAll(APP_FILES);await self.skipWaiting()})()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{const names=await caches.keys();await Promise.all(names.filter(name=>name.startsWith('overdrive-app-')&&name!==APP_CACHE).map(name=>caches.delete(name)));await self.clients.claim()})()));
+function isDataRequest(url){return DATA_HOSTS.some(host=>url.hostname===host||url.hostname.endsWith('.'+host))}
+async function trimDataCache(cache){const keys=await cache.keys();if(keys.length>MAX_DATA_ENTRIES)await Promise.all(keys.slice(0,keys.length-MAX_DATA_ENTRIES).map(key=>cache.delete(key)))}
+async function dataFetch(request){const cache=await caches.open(DATA_CACHE),cached=await cache.match(request);if(cached){const stamp=Date.parse(cached.headers.get('date')||'')||Date.now();if(Date.now()-stamp<DATA_TTL)return cached;try{const fresh=await fetch(request);if(fresh.ok||fresh.type==='opaque'){await cache.put(request,fresh.clone());await trimDataCache(cache)}return fresh}catch{return cached}}const response=await fetch(request);if(response.ok||response.type==='opaque'){try{await cache.put(request,response.clone());await trimDataCache(cache)}catch(error){console.warn('OVERDRIVE cache data quota',error)}}return response}
+self.addEventListener('fetch',event=>{const request=event.request;if(request.method!=='GET')return;const url=new URL(request.url);if(url.origin===self.location.origin){if(request.mode==='navigate'){event.respondWith((async()=>{try{const response=await fetch(request);const cache=await caches.open(APP_CACHE);cache.put('./index.html',response.clone());return response}catch{return(await caches.match(request))||(await caches.match('./index.html'))}})());return}event.respondWith((async()=>{const cached=await caches.match(request);if(cached)return cached;const response=await fetch(request);if(response.ok){const cache=await caches.open(APP_CACHE);cache.put(request,response.clone())}return response})());return}if(isDataRequest(url))event.respondWith(dataFetch(request))});
+self.addEventListener('message',event=>{if(event.data?.type==='CLEAR_DATA_CACHE')event.waitUntil(caches.delete(DATA_CACHE))});
