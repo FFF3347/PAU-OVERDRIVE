@@ -25,3 +25,13 @@ Cette passe ne prétend pas ajouter un éclairage HDRI physique, des matériaux 
 - Le post-traitement réutilise la résolution interne adaptative du jeu.
 - Aucun changement des fonctions de simulation, de collision, de progression, de commandes ou de sauvegarde.
 - À vérifier sur appareils réels : compatibilité WebGL2 mobile, consommation GPU, FPS et rendu des scènes nocturnes/pluvieuses.
+
+
+## Interface et interactions — correctifs du 23 décembre 2026
+
+- Le bandeau de mission (dont le libellé « Conduite libre • explorez le quartier ») est repositionné dans le flux normal du HUD, centré et dimensionné de façon responsive. Il ne recouvre plus les jauges d'état du véhicule.
+- Les dinosaures sont des rencontres amicales. Un contact effectif conserve la prime de 25 € et le grognement Web Audio, mais ne déclenche aucun appel à la fonction de dégâts : pas de perte d'intégrité, pas de recul, pas de tonneau et pas d'escalade de chaleur/poursuite.
+- Les collisions avec les bâtiments et les autres obstacles conservent leur comportement existant.
+- Le contact reste temporisé par l'état de proximité du dinosaure afin d'éviter de répéter la prime et le son à chaque frame.
+
+Ces changements sont indépendants du post-traitement graphique et ne modifient ni les commandes, ni les missions, ni la sauvegarde.
