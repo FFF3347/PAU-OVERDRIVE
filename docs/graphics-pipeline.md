@@ -35,3 +35,10 @@ Cette passe ne prétend pas ajouter un éclairage HDRI physique, des matériaux 
 - Le contact reste temporisé par l'état de proximité du dinosaure afin d'éviter de répéter la prime et le son à chaque frame.
 
 Ces changements sont indépendants du post-traitement graphique et ne modifient ni les commandes, ni les missions, ni la sauvegarde.
+
+
+## Intégrité et compteur de vitesse — 23 décembre 2026
+
+- L'intégrité du véhicule récupère progressivement 1,5 point de pourcentage par seconde, après cinq secondes sans nouvel impact ; la valeur est plafonnée à 100 %.
+- Chaque nouvel impact relance le délai de récupération. La régénération ne modifie ni les dégâts instantanés ni les collisions.
+- Le compteur de vitesse réserve une largeur fixe à trois chiffres, aligne les chiffres à droite et conserve une largeur minimale au panneau inférieur gauche, pour éviter les variations de mise en page pendant l'accélération.
