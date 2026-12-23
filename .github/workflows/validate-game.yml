@@ -17,6 +17,7 @@ on:
       - "index.html"
       - "adventure.js"
       - "js/**"
+      - "sw.js"
       - "electron/**"
       - "package.json"
       - "data/territories/**"
