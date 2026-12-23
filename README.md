@@ -56,7 +56,7 @@ Exploration de la carte, conduite arcade et interactions avec l'environnement.
 ### Aventure Dino
 - 8 œufs et 5 coffres à collecter.
 - Collection de quatre espèces : T-Rex, Tricératops, Stégosaure et Brachiosaure.
-- Collision avec un dinosaure : dégâts au véhicule, perte de contrôle et tonneau possible à grande vitesse ; chaque collision rapporte une prime de 25 €.
+- Rencontre avec un dinosaure : aucune perte d'intégrité, aucun recul ni tonneau ; chaque contact effectif rapporte 25 € et déclenche un grognement.
 - Garage avec couleurs et décoration à débloquer.
 - Dinosaure copilote, missions et parcours à checkpoints.
 - Progression enregistrée localement dans le navigateur ; elle n'est pas synchronisée entre appareils.
@@ -92,5 +92,8 @@ Les données OpenStreetMap sont sous licence ODbL 1.0 ; afficher l'attribution r
 - IGN — https://www.ign.fr/
 
 
-### Collision avec les dinosaures
-Chaque collision effective rapporte 25 € et déclenche un grognement synthétisé via Web Audio. Le son n'est pas répété tant que le véhicule reste au contact du même dinosaure.
+### Rencontres avec les dinosaures
+Chaque contact effectif rapporte 25 € et déclenche un grognement synthétisé via Web Audio. Le contact est sans danger : il ne réduit pas l'intégrité du véhicule, ne provoque ni recul ni tonneau et n'augmente pas le niveau de poursuite. La récompense et le son ne se répètent pas tant que le véhicule reste au contact du même dinosaure.
+
+### HUD et bandeau de mission
+Le bandeau de mission/conduite libre est placé dans le flux normal de l'interface et non plus en superposition absolue. Il ne doit pas recouvrir les jauges d'intégrité/énergie, y compris sur les petits écrans.
