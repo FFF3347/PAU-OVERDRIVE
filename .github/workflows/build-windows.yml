@@ -1,26 +1,5 @@
 name: Build desktop prototypes
 on:
-  push:
-    branches: [main]
-    paths:
-      - "package.json"
-      - "electron/**"
-      - "index.html"
-      - "js/**"
-      - "adventure.js"
-      - "data/**"
-      - "scripts/prepare-desktop-assets.mjs"
-      - ".github/workflows/build-windows.yml"
-  pull_request:
-    paths:
-      - "package.json"
-      - "electron/**"
-      - "index.html"
-      - "js/**"
-      - "adventure.js"
-      - "data/**"
-      - "scripts/prepare-desktop-assets.mjs"
-      - ".github/workflows/build-windows.yml"
   workflow_dispatch:
 permissions:
   contents: read
