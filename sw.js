@@ -1,5 +1,5 @@
 'use strict';
-const APP_CACHE='overdrive-app-v4';
+const APP_CACHE='overdrive-app-v5';
 const DATA_CACHE='overdrive-data-v1';
 const APP_FILES=['./','./index.html','./js/main.js','./adventure.js','./data/territories/pau.json','./data/pau-map.json','./data/pau-touyas-osm.json','./data/pau-buildings-osm.json'];
 const DATA_HOSTS=['overpass-api.de','overpass.kumi.systems','overpass.private.coffee','overpass.nchc.org.tw','data.geopf.fr'];
