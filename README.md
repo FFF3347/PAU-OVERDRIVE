@@ -35,6 +35,12 @@ Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dé
 
 Le prototype géographique dépend encore de services publics OSM/Overpass/Nominatim et de services externes. Ils ne constituent pas une infrastructure garantie ni une API commerciale gratuite et illimitée. La version desktop actuelle reste connectée pour les fonctions cartographiques.
 
+## Pipeline graphique
+
+- Post-traitement WebGL2 facultatif : tonalité cinématographique, bloom léger, flou directionnel lié à la vitesse, accumulation temporelle douce, brume colorimétrique, vignettage et grain subtil.
+- Repli automatique sur le rendu Canvas si WebGL2 est indisponible ; HUD et mini-carte restent nets.
+- Le moteur étant 2,5D Canvas, l'éclairage HDRI, les matériaux PBR et les réflexions physiques nécessitent une migration géométrique ultérieure. Voir [la documentation du pipeline](docs/graphics-pipeline.md).
+
 ## Performances graphiques
 
 - Compteur FPS intégré au HUD, actualisé en continu.
