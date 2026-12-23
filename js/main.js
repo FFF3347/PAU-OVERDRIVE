@@ -67,11 +67,10 @@ function checkDinosaurRewards(){
   if(separation>16){dino.touchingPlayer=false;return}
   if(separation<12.5&&!dino.touchingPlayer&&!player.roll){
    dino.touchingPlayer=true;
-   const speed=Math.abs(player.v);
-   if(player.impact<=0)impact(clamp(4+speed*.42,4,22));
-   reward(25,'Prime de collision : +25 €');
+   // Les dinosaures sont des rencontres amicales : aucun dégât, recul ou tonneau.
+   reward(25,'Prime de rencontre : +25 €');
    dinosaurGrowl();
-   notify('Accident ! +25 €');
+   notify('Rencontre ! +25 €');
   }
  };
  for(const v of map.vegetation||[]){if(v.kind!=='area'||!v.poly||!/^(grass|meadow|grassland)$/.test(v.type||''))continue;for(const dino of meadowDinoPoints(v))check(dino,meadowDinoPose(dino,v.poly))}
