@@ -67,10 +67,16 @@ function checkDinosaurRewards(){
   if(separation>16){dino.touchingPlayer=false;return}
   if(separation<12.5&&!dino.touchingPlayer&&!player.roll){
    dino.touchingPlayer=true;
-   // Les dinosaures sont des rencontres amicales : aucun dégât, recul ou tonneau.
+   // Rencontre amicale : la cascade reste spectaculaire, mais ne cause aucun dégât.
    reward(25,'Prime de rencontre : +25 €');
    dinosaurGrowl();
-   notify('Rencontre ! +25 €');
+   if(Math.abs(player.v)>=17&&player.rollCooldown<=0){
+    const impactSpeed=Math.abs(player.v),side=Math.sign(Math.sin(player.a)*.7+Math.cos(player.a)*.3)||1;
+    player.roll={elapsed:0,duration:1.18,spin:side*TAU*(impactSpeed>=31?1.5:1),lift:9};
+    player.rollCooldown=2.1;player.v=Math.max(8,impactSpeed*.58);
+    sfx(72,.24);setTimeout(()=>sfx(118,.18),90);
+    notify('Cascade ! Rencontre +25 €');
+   }else notify('Rencontre ! +25 €');
   }
  };
  for(const v of map.vegetation||[]){if(v.kind!=='area'||!v.poly||!/^(grass|meadow|grassland)$/.test(v.type||''))continue;for(const dino of meadowDinoPoints(v))check(dino,meadowDinoPose(dino,v.poly))}
