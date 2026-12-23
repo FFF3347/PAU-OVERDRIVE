@@ -59,3 +59,12 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 - Le bouton Start d'une manette Xbox 360 (ou d'une manette exposée par le navigateur avec le mapping Gamepad standard) ouvre le menu pendant la conduite, comme la touche Échap.
 - La détection utilise l'API Gamepad du navigateur et un déclenchement sur front montant : maintenir Start n'ouvre pas le menu en boucle. Le bouton n'a pas d'action lorsqu'un menu est déjà affiché.
 - La lecture de la manette est effectuée dans la boucle de jeu ; aucune permission ni bibliothèque supplémentaire n'est requise. La prise en charge dépend du navigateur et du mapping qu'il expose.
+
+
+## Cache persistant et démarrage — 23 décembre 2026
+
+- Un Service Worker met en cache l'application (HTML, scripts et manifestes/données cartographiques locaux) pour accélérer les lancements suivants et permettre le repli hors ligne des ressources déjà installées.
+- Les réponses GET des services Overpass et IGN/GeoPF sont conservées dans Cache Storage pendant 14 jours, avec une stratégie cache-first et revalidation après expiration ; les réponses en cache restent utilisables si le réseau est indisponible.
+- Le cache des données externes est plafonné à 80 entrées pour limiter l'occupation du stockage. Le cache applicatif est versionné et remplacé lors des mises à jour.
+- Les cartes territoriales déjà importées restent enregistrées dans IndexedDB (jusqu'à huit territoires récents). Le bouton « Vider le cache des données » des réglages efface les cartes IndexedDB et les réponses cartographiques externes, sans supprimer les fichiers de l'application.
+- Le premier lancement nécessite toujours une connexion pour installer le Service Worker et récupérer les données non encore présentes. La prise en charge du mode hors ligne dépend des ressources déjà mises en cache et de la politique de stockage du navigateur.
