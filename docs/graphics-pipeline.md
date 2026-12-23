@@ -68,3 +68,8 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 - Le cache des données externes est plafonné à 80 entrées pour limiter l'occupation du stockage. Le cache applicatif est versionné et remplacé lors des mises à jour.
 - Les cartes territoriales déjà importées restent enregistrées dans IndexedDB (jusqu'à huit territoires récents). Le bouton « Vider le cache des données » des réglages efface les cartes IndexedDB et les réponses cartographiques externes, sans supprimer les fichiers de l'application.
 - Le premier lancement nécessite toujours une connexion pour installer le Service Worker et récupérer les données non encore présentes. La prise en charge du mode hors ligne dépend des ressources déjà mises en cache et de la politique de stockage du navigateur.
+
+
+## Road visibility culling
+
+Road segments are retained for rendering whenever their projected segment bounding box intersects the viewport (with a safety margin that includes road width). Visibility is tested against both projected endpoints, avoiding false culling when a long segment crosses the screen while both endpoints and its midpoint lie outside it.
