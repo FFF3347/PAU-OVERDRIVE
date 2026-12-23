@@ -52,3 +52,10 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 - Les couches facultatives qui échouent sont signalées dans la console, mais ne bloquent pas indéfiniment le jeu : la progression continue avec les données disponibles.
 - Le préchargement est lancé une seule fois par initialisation de la page. Les structures procédurales des zones boisées, prairies et parcs sont préparées avant la conduite ; elles sont ensuite réutilisées par le rendu.
 - Les zones personnalisées conservent leur chargement à la demande et ne sont pas soumises à l'attente des couches propres au territoire Pau.
+
+
+## Manette Xbox — accès au menu — 23 décembre 2026
+
+- Le bouton Start d'une manette Xbox 360 (ou d'une manette exposée par le navigateur avec le mapping Gamepad standard) ouvre le menu pendant la conduite, comme la touche Échap.
+- La détection utilise l'API Gamepad du navigateur et un déclenchement sur front montant : maintenir Start n'ouvre pas le menu en boucle. Le bouton n'a pas d'action lorsqu'un menu est déjà affiché.
+- La lecture de la manette est effectuée dans la boucle de jeu ; aucune permission ni bibliothèque supplémentaire n'est requise. La prise en charge dépend du navigateur et du mapping qu'il expose.
