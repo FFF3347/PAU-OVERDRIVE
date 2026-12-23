@@ -42,3 +42,13 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 - L'intégrité du véhicule récupère progressivement 1,5 point de pourcentage par seconde, après cinq secondes sans nouvel impact ; la valeur est plafonnée à 100 %.
 - Chaque nouvel impact relance le délai de récupération. La régénération ne modifie ni les dégâts instantanés ni les collisions.
 - Le compteur de vitesse réserve une largeur fixe à trois chiffres, aligne les chiffres à droite et conserve une largeur minimale au panneau inférieur gauche, pour éviter les variations de mise en page pendant l'accélération.
+
+
+## Préchargement initial du décor — 23 décembre 2026
+
+- Après le chargement du réseau routier de base, le menu principal est affiché immédiatement pendant que les couches décoratives se chargent en arrière-plan.
+- Un indicateur discret affiche la progression des cinq étapes : espaces verts OSM, végétation IGN, bâtiments, réseau électrique, puis préparation des arbres et dinosaures procéduraux.
+- Le joueur peut naviguer dans les menus pendant cette préparation. Le démarrage d'une partie sur le territoire Pau est différé jusqu'à la fin du préchargement afin d'éviter l'apparition progressive des décors pendant les premières secondes de conduite.
+- Les couches facultatives qui échouent sont signalées dans la console, mais ne bloquent pas indéfiniment le jeu : la progression continue avec les données disponibles.
+- Le préchargement est lancé une seule fois par initialisation de la page. Les structures procédurales des zones boisées, prairies et parcs sont préparées avant la conduite ; elles sont ensuite réutilisées par le rendu.
+- Les zones personnalisées conservent leur chargement à la demande et ne sont pas soumises à l'attente des couches propres au territoire Pau.
