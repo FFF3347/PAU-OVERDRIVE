@@ -39,15 +39,14 @@ function postProcess(t){
  const p=fxPipeline,{gl,canvas,uniforms:u}=p,w=cv.width,h=cv.height;if(!w||!h)return;
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
  gl.viewport(0,0,w,h);gl.useProgram(p.program);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
- gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,p.scene);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv);
- if(!p.ready){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,p.history);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv);p.ready=true}
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,p.scene);const resized=p.width!==w||p.height!==h;if(resized){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);p.width=w;p.height=h;gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,p.history);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);p.ready=false;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,p.scene)}gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,cv);if(!p.ready){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,p.history);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,cv);p.ready=true}
  gl.uniform1i(u.uScene,0);gl.uniform1i(u.uHistory,1);gl.uniform2f(u.uResolution,w,h);
  const speed=player?Math.min(1,Math.abs(player.v)/(cars[save.car]?.max||60)):0;
  gl.uniform2f(u.uMotion,0,Math.min(.0016,speed*.00115)*adaptiveScale);
- gl.uniform1f(u.uTime,t*.001);gl.uniform1f(u.uHistoryMix,document.hidden?0:.025);gl.uniform1f(u.uStrength,adaptiveScale);
+ gl.uniform1f(u.uTime,t*.001);gl.uniform1f(u.uHistoryMix,document.hidden?0:.025);gl.uniform1f(u.uStrength,clamp(adaptiveScale*(fpsValue>0&&fpsValue<48?.55:1),.35,1));
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,p.history);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,p.scene);
  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
- gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,p.history);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv);
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,p.history);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,cv);
 }
 
 function graph(name,source){return{name,source,nodes:[],edges:[],buildings:[],parks:[],water:[],vegetation:[],powerLines:[],powerPoles:[],bounds:{minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity},grid:new Map(),edgeGrid:new Map(),nodeMap:new Map()}}
