@@ -622,4 +622,114 @@ assert.ok(World.pedestrianThreat(
   { x: 0, y: 0, vx: 3, vy: 0, level: 0 }, { x: 1.4, y: 0, level: 0 })?.contact,
   'contact basse vitesse détecté');
 
-console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving, real terrain, grade-separated bridges/tunnels, street life density/activity/caps/crossing/dodge');
+
+// ---- Météo et saisons réelles du lieu ----
+// Réglage : migration anciens modes, défaut réel
+assert.equal(World.weatherSetting('auto'), 'real');
+assert.equal(World.weatherSetting('dry'), 'soleil');
+assert.equal(World.weatherSetting('rain'), 'pluie');
+assert.equal(World.weatherSetting('neige'), 'neige');
+assert.equal(World.weatherSetting('nimporte'), 'real');
+assert.equal(World.forcedWeatherState('real', {}), null, 'réel = pas d’état forcé');
+// Codes WMO principaux -> kind/adhérence
+const wClear = World.weatherStateFromCurrent(
+  { weather_code: 0, temperature_2m: 24, cloud_cover: 4, is_day: 1 },
+  { latitude: 43.3, month: 7 });
+assert.equal(wClear.kind, 'clear'); assert.equal(wClear.grip, 1);
+assert.equal(wClear.season.key, 'ete');
+const wFog = World.weatherStateFromCurrent(
+  { weather_code: 45, temperature_2m: 5.6, cloud_cover: 97, is_day: 0, relative_humidity_2m: 100 },
+  { latitude: 43.3, month: 12, visibility: 36180 });
+assert.equal(wFog.kind, 'fog'); assert.ok(wFog.intensity >= .35, 'brouillard codé malgré visibilité modèle haute');
+assert.equal(wFog.season.key, 'hiver');
+const wRain = World.weatherStateFromCurrent(
+  { weather_code: 63, temperature_2m: 11, precipitation: 2.4, rain: 2.4, cloud_cover: 94, is_day: 1 },
+  { latitude: 43.3, month: 11 });
+assert.equal(wRain.kind, 'rain'); assert.ok(wRain.grip < .8 && wRain.wetness > .6, 'pluie mouille et glisse');
+const wSnow = World.weatherStateFromCurrent(
+  { weather_code: 73, temperature_2m: -2, snowfall: .9, precipitation: 1.2, cloud_cover: 95, is_day: 1 },
+  { latitude: 64.1, month: 12 });
+assert.equal(wSnow.kind, 'snow'); assert.ok(wSnow.snowCover > .8 && wSnow.grip <= .6, 'neige tient au sol');
+const wIce = World.weatherStateFromCurrent(
+  { weather_code: 66, temperature_2m: 0, precipitation: 1, rain: 1, relative_humidity_2m: 96, is_day: 0 },
+  { latitude: 43.3, month: 1 });
+assert.ok(wIce.iceRisk > .9 && wIce.grip <= .45, 'pluie verglaçante = verglas');
+const wThunder = World.weatherStateFromCurrent(
+  { weather_code: 95, temperature_2m: 19, precipitation: 3, rain: 2, showers: 1, cloud_cover: 100, is_day: 1, wind_gusts_10m: 64 },
+  { latitude: -33.87, month: 12, visibility: 1400 });
+assert.equal(wThunder.kind, 'thunder');
+assert.equal(wThunder.season.key, 'ete', 'décembre à Sydney = été');
+assert.equal(wThunder.season.hemisphere, 'sud');
+const wHail = World.weatherStateFromCurrent(
+  { weather_code: 96, temperature_2m: 14, precipitation: 2, is_day: 1 },
+  { latitude: 43.3, month: 5 });
+assert.equal(wHail.kind, 'hail');
+// Altitude : neige persistante en montagne froide, pas en plaine chaude
+const wMountain = World.weatherStateFromCurrent(
+  { weather_code: 3, temperature_2m: -3, cloud_cover: 100, is_day: 0 },
+  { latitude: 42.9, month: 12, elevation: 2115 });
+assert.ok(wMountain.snowCover >= .5, 'Tourmalet froid = sol enneigé');
+const wPlainWarm = World.weatherStateFromCurrent(
+  { weather_code: 1, temperature_2m: 18, cloud_cover: 20, is_day: 1 },
+  { latitude: 31.6, month: 12, elevation: 460 });
+assert.equal(wPlainWarm.snowCover, 0);
+// Saisons : hémisphères et tropiques
+assert.equal(World.seasonFor(43, 1).key, 'hiver');
+assert.equal(World.seasonFor(43, 4).key, 'printemps');
+assert.equal(World.seasonFor(43, 10).key, 'automne');
+assert.ok(World.seasonFor(43, 10).leafFall > .8, 'automne orangé/feuilles');
+assert.ok(World.seasonFor(43, 1).bare > .8, 'hiver dénudé');
+assert.equal(World.seasonFor(-33, 7).key, 'hiver');
+assert.equal(World.seasonFor(-33, 1).key, 'ete');
+assert.equal(World.seasonFor(5, 1).key, 'tropical');
+assert.equal(World.seasonFor(-5, 7).bare, 0, 'tropiques sans faux hiver');
+// Soleil daté : été plus haut et plus long que l’hiver, nuit polaire approchée
+const sunSummerNoon = World.sunVector(12, 43, 172);
+const sunWinterNoon = World.sunVector(12, 43, 355);
+assert.ok(sunSummerNoon.elevation > sunWinterNoon.elevation + .5, 'soleil d’été bien plus haut');
+assert.ok(World.sunVector(6, 43, 172).elevation > World.sunVector(6, 43, 355).elevation,
+  'lever plus tôt en été');
+assert.ok(World.sunVector(21, 43, 172, -2).elevation > 0, '21 h civile à Pau en été encore clair');
+assert.ok(World.sunVector(21, 43, 355, -1).elevation < 0, 'soir d’hiver nuit');
+assert.ok(World.sunVector(12, -33, 355).y < 0, 'midi au nord dans l’hémisphère sud');
+assert.equal(World.dayOfYearFromISO('2026-12-24'), 358);
+// États forcés complets
+for (const setting of ['soleil', 'pluie', 'neige', 'brouillard', 'nuit']) {
+  const st = World.forcedWeatherState(setting, { latitude: 43.3, month: 12 });
+  assert.ok(st && st.source === 'forced' && st.season, 'forcé ' + setting);
+}
+assert.ok(World.forcedWeatherState('nuit', {}).forcedNight);
+assert.ok(World.forcedWeatherState('neige', {}).snowCover > .8);
+assert.ok(World.forcedWeatherState('brouillard', {}).visibility <= 300);
+// Plafonds particules stricts, coût nul par beau temps
+assert.equal(World.weatherParticleBudget('clear', 1, 1), 0);
+assert.ok(World.weatherParticleBudget('rain', 1, 1) <= 150);
+assert.ok(World.weatherParticleBudget('snow', 1, 1) <= 130);
+assert.ok(World.weatherParticleBudget('rain', 1, .5) < World.weatherParticleBudget('rain', 1, 1));
+// Adhérence en conduite : freinage et glisse ordonnés sec > pluie > neige > verglas
+function brakingDistance(grip) {
+  let st = { a: 0, vx: 30, vy: 0, boost: 0 }, dist = 0;
+  for (let t = 0; t < 8 && Math.abs(st.vx) > .5; t += 1 / 60) {
+    st = World.driveStep(st, { brake: true }, driveCar, { road: true, grip }, 1 / 60);
+    dist += Math.abs(st.dx);
+  }
+  return dist;
+}
+const brakeDry = brakingDistance(1), brakeRain = brakingDistance(.75),
+  brakeSnow = brakingDistance(.58), brakeIce = brakingDistance(.42);
+assert.ok(brakeDry < brakeRain && brakeRain < brakeSnow && brakeSnow < brakeIce,
+  'freinage allongé selon surface : ' + [brakeDry, brakeRain, brakeSnow, brakeIce].map(v => v.toFixed(0)).join('/'));
+const snowDrift = simulateDrive({ steer: 1, gas: true, hand: true }, .7, null, { road: true, grip: .58 });
+assert.ok(snowDrift.slip > rainDrift.slip, 'neige glisse plus que pluie');
+const assistSnow = simulateDrive({ steer: .68, gas: true, assistDrift: true }, .9, null,
+  { road: true, grip: .58 });
+assert.ok(assistSnow.assistDrift, 'neige : seuil assisté encore abaissé');
+// Activité et trafic selon météo
+assert.ok(World.activityFactor(18.2, parisLike, { snow: true }).ped < evening.ped * .6,
+  'neige vide les trottoirs');
+assert.ok(World.activityFactor(18.2, parisLike, { fog: true }).traffic < evening.traffic,
+  'brouillard ralentit la vie');
+assert.ok(World.trafficSpeedForEdge({ highway: 'primary' }, ruralLike, .58) <
+  World.trafficSpeedForEdge({ highway: 'primary' }, ruralLike, 1), 'trafic ralenti sur neige');
+
+console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving, real terrain, grade-separated bridges/tunnels, street life density/activity/caps/crossing/dodge, real weather/seasons/sun/grip');
