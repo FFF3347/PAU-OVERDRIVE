@@ -155,7 +155,7 @@ Le serveur ne doit pas transmettre toutes les données cartographiques à chaque
 
 ## 8. Stockage local et cache
 
-Le jeu utilise `localStorage` pour la progression et IndexedDB pour le cache cartographique. La base historique `pau-overdrive-cache`, en version 2, contient les magasins `maps`, `tiles` et `places` : huit territoires récents au maximum, tuiles streamées persistées 14 jours avec plafonds de 120 entrées, environ 40 Mo au total et 3 Mo par tuile, favoris et récents avec repli `localStorage`. Le service worker conserve l'application (`overdrive-app-v17` au 24 décembre 2026) et jusqu'à 80 réponses GET Overpass/IGN pendant 14 jours. Une carte Pau déjà mise en cache peut être restaurée si son fichier réseau est inaccessible. Le modèle cible doit encore distinguer :
+Le jeu utilise `localStorage` pour la progression et IndexedDB pour le cache cartographique. La base historique `pau-overdrive-cache`, en version 3, contient les magasins `maps`, `tiles`, `places` et `terrain` : huit territoires récents au maximum, tuiles streamées persistées 14 jours avec plafonds de 120 entrées, environ 40 Mo au total et 3 Mo par tuile, favoris et récents avec repli `localStorage`, grilles d'élévation persistées 30 jours avec plafond de 240 tuiles. Le service worker conserve l'application (`overdrive-app-v19` au 24 décembre 2026) et jusqu'à 80 réponses GET Overpass/IGN/Terrarium pendant 14 jours. Une carte Pau déjà mise en cache peut être restaurée si son fichier réseau est inaccessible. Le modèle cible doit encore distinguer :
 - sauvegarde locale de profil et préférences ;
 - progression synchronisée côté compte, si le joueur est connecté ;
 - cache de tuiles livré côté client : tuiles streamées persistées dans IndexedDB (expiration 14 jours, plafonds 120 tuiles / ~40 Mo), clé par emprise géographique — décaler la zone initiale peut donc changer l'alignement de grille et limiter le partage entre territoires voisins ; favoris et récents persistés dans le même IndexedDB ;
@@ -229,11 +229,15 @@ Les couches relief, bâtiments, végétation, orthophotographies et points d'int
 
 ### Lot 4 bis — Bâtiments cartoon et données mesurées France
 
-**Statut : implémenté et fusionné** — PR #101 (bâtiments cartoon/manga, toits en pente par défaut en France, géométrie globale simplifiée en 1 à 3 volumes) et PR #102 (bâtiments mesurés IGN BD TOPO en France, fusion avec les commerces/noms OpenStreetMap, repli automatique, streaming IGN par tuile). La provenance measured/mapped/estimated/generated est portée par attribut. Restent à terme : terrain/relief, hauteurs estimées hors France, réglage pour désactiver les détails générés et validation des quotas d'un service de production.
+**Statut : implémenté et fusionné** — PR #101 (bâtiments cartoon/manga, toits en pente par défaut en France, géométrie globale simplifiée en 1 à 3 volumes) et PR #102 (bâtiments mesurés IGN BD TOPO en France, fusion avec les commerces/noms OpenStreetMap, repli automatique, streaming IGN par tuile). La provenance measured/mapped/estimated/generated est portée par attribut. Restent à terme : hauteurs estimées hors France, réglage pour désactiver les détails générés et validation des quotas d'un service de production.
 
 ### Lot 4 ter — Conduite arcade deux pouces
 
 **Statut : implémenté, testé sur iPhone et fusionné** — PR #103 : vraie dérive à vecteur vitesse distinct du cap, dérive assistée tactile (direction au-delà de 78 % pendant 0,18 s à environ 50 km/h sur sec, 70 % et environ 43 km/h sous la pluie), boost autonome et verrouillable par double-appui de moins de 380 ms en haut du joystick gaz. La physique pure vit dans `driveStep` (`js/world.js`) et est couverte par `scripts/test-world.mjs`, à lancer localement tant que l'étape n'est pas dans la CI distante.
+
+### Lot 4 quater — Terrain et relief réels
+
+**Statut : implémenté en branche, à valider sur iPhone** — grille d'élévation 17 × 17 par tuile de 1 km, IGN RGE ALTI en France (API altimétrique Géoplateforme, Licence Ouverte), Terrarium/Tilezen AWS Open Data dans le monde et en repli, cache IndexedDB `terrain` 30 jours, sol cartoon en paliers avec courbes de niveau, routes et bâtiments posés sur le relief, ponts en tablier, pente active en conduite (gravité bornée, dos-d'âne, trafic), exagération réglable et repli plat hors ligne. Franchissements dénivelés : nœuds du graphe séparés par niveau (position + `layer` OSM), raccords de rampe explicites seulement quand les routes se prolongent, niveau de surface continu le long des segments (rampe d'approche, tablier, tunnel creusé entre portails), route courante du joueur choisie par continuité verticale avec hystérésis, parapets et murs de tunnel, rendu painter par niveau relatif avec découpe autour du joueur. Helpers purs dans `js/world.js`, couverts par `scripts/test-world.mjs` ; traversées vérifiées en smoke hors navigateur sur le croisement réel avenue de Buros / A64 à Pau et un tunnel synthétique.
 
 ### Lot 5 — Prototype graphique PC
 - Évaluer Three.js par rapport au rendu Canvas existant.

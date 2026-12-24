@@ -110,6 +110,148 @@
     return drivingSideForCountry(countryCode) === 'left' ? -1 : 1;
   }
 
+  // ---- Franchissements dénivelés : ponts, tunnels, niveaux ---------------
+  // Le niveau (« level ») est l'unité verticale du jeu : 0 = sol,
+  // +1 = tablier de pont au-dessus d'une route au sol, -1 = tunnel sous
+  // une route au sol, ±2 = échangeurs empilés. Il vient des tags OSM
+  // bridge/tunnel/covered/layer (layer explicite prioritaire, sinon
+  // déduit : pont +1, tunnel/couvert -1). La hauteur visuelle d'un
+  // niveau est LEVEL_HEIGHT mètres, assez pour passer dessous en lisant
+  // le dégagement, sans transformer les ponts en viaducs cartoon.
+  const LEVEL_HEIGHT = 4.2;
+
+  function structureFromTags(tags) {
+    const t = tags || {};
+    const yes = v => v != null && String(v).trim().toLowerCase() !== 'no' &&
+      String(v).trim() !== '';
+    const bridge = yes(t.bridge);
+    const tunnel = yes(t.tunnel);
+    const covered = yes(t.covered);
+    let layer = null;
+    if (t.layer != null && String(t.layer).trim() !== '') {
+      const parsed = Number(String(t.layer).split(';')[0]);
+      if (Number.isFinite(parsed)) layer = Math.max(-5, Math.min(5, parsed));
+    }
+    const level = layer != null ? layer : bridge ? 1 : (tunnel || covered) ? -1 : 0;
+    const maxheightRaw = Number(String(t.maxheight == null ? '' : t.maxheight).replace(',', '.'));
+    return {
+      bridge, tunnel, covered, layer, level,
+      bridgeType: bridge ? String(t.bridge) : '',
+      tunnelType: tunnel ? String(t.tunnel) : '',
+      maxheight: Number.isFinite(maxheightRaw) && maxheightRaw > 0 ? maxheightRaw : null
+    };
+  }
+
+  // Niveau d'un segment déjà construit (tags ou champs du moteur).
+  function edgeLevel(edge) {
+    if (!edge) return 0;
+    if (Number.isFinite(edge.level)) return edge.level;
+    if (Number.isFinite(edge.layer)) return edge.layer;
+    return edge.bridge ? 1 : (edge.tunnel || edge.covered) ? -1 : 0;
+  }
+
+  function isStructureEdge(edge) {
+    // Un segment simplement tagué layer≠0 (tranchée, remblai) suit le
+    // même profil : niveau plein au centre, raccords aux extrémités.
+    return !!(edge && (edge.bridge || edge.tunnel || edge.covered || edgeLevel(edge) !== 0));
+  }
+
+  /*
+   * Niveau de surface le long d'un segment, en continu (rampe).
+   * edge.hA / edge.hB : niveau de jonction aux extrémités (calculé par
+   * le moteur : approche au sol qui rejoint un pont = 1 au raccord,
+   * portail de tunnel = 0, intérieur de tunnel = -1...).
+   * - Segment ordinaire : le niveau ne s'écarte du sol que près d'une
+   *   jonction dénivelée (rampe d'approche sur ~26 m), pas sur tout le
+   *   segment : la route d'accès reste au sol jusqu'au pied du pont.
+   * - Pont/tunnel : le niveau plein est atteint dès qu'on s'éloigne des
+   *   extrémités (~16 m ou 35 % du segment), ce qui creuse le tunnel
+   *   entre ses deux portails et tient le tablier à plat.
+   */
+  function edgeSurfaceLevel(edge, t) {
+    if (!edge) return 0;
+    const level = edgeLevel(edge);
+    const hA = Number.isFinite(edge.hA) ? edge.hA : level;
+    const hB = Number.isFinite(edge.hB) ? edge.hB : level;
+    const length = Math.max(1, edge.l || 1);
+    const tt = Math.max(0, Math.min(1, Number(t) || 0));
+    const dA = tt * length, dB = (1 - tt) * length;
+    const smooth = v => { const u = Math.max(0, Math.min(1, v)); return u * u * (3 - 2 * u); };
+    const ramp = 26;
+    const wA = smooth(1 - dA / ramp), wB = smooth(1 - dB / ramp);
+    let surface = (hA * wA + hB * wB) / Math.max(1, wA + wB);
+    if (isStructureEdge(edge)) {
+      const reach = Math.min(16, length * .35) || 1;
+      const r = smooth(Math.min(dA, dB) / reach);
+      surface = surface * (1 - r) + level * r;
+    }
+    return surface;
+  }
+
+  /*
+   * Choix de la route courante parmi des candidates {edge, dist, t,
+   * surfaceLevel} : la proximité en plan ne suffit pas à un croisement
+   * dénivelé (les deux axes sont à distance ~0). Le niveau courant du
+   * véhicule est une continuité verticale : s'écarter d'un niveau coûte
+   * l'équivalent de ~9 m de distance latérale, donc on reste sur sa
+   * route sous/sur le pont tant qu'elle est à portée de chaussée.
+   * Le cap aide aussi : un axe perpendiculaire au déplacement est
+   * pénalisé quand on roule, ce qui stabilise le choix aux croisements.
+   * current = {level, heading, speed, edge} ; level null = pas
+   * d'historique (apparition), on prend alors le plus proche en plan.
+   */
+  function pickRoad(candidates, current) {
+    const cur = current || {};
+    const hasLevel = Number.isFinite(cur.level);
+    let best = null, bestScore = Infinity;
+    for (const candidate of candidates || []) {
+      const edge = candidate.edge;
+      if (!edge) continue;
+      const dist = candidate.dist;
+      if (!(dist < edge.width * .75 + 2)) continue;
+      let score = dist;
+      if (hasLevel) {
+        const surface = Number.isFinite(candidate.surfaceLevel)
+          ? candidate.surfaceLevel : edgeLevel(edge);
+        score += Math.abs(surface - cur.level) * 9;
+      }
+      if (cur.edge && edge === cur.edge) score -= 2.5; // inertie
+      if (Number.isFinite(cur.heading) && (cur.speed || 0) > 3 && edge.A && edge.B) {
+        const axis = Math.atan2(edge.B.y - edge.A.y, edge.B.x - edge.A.x);
+        const align = Math.abs(Math.cos(cur.heading - axis));
+        score += (1 - align) * 5;
+      }
+      if (score < bestScore) { bestScore = score; best = candidate; }
+    }
+    return best;
+  }
+
+  /*
+   * Deux nœuds de même position mais de niveaux différents ne sont
+   * raccordés (rampe) que si leurs routes se prolongent : directions
+   * sortantes à peu près opposées (continuation) ou même nom/référence
+   * sans angle franc. Un croisement dénivelé perpendiculaire ne crée
+   * donc aucun virage fantôme entre le pont et la route du dessous.
+   * dirsA/dirsB : vecteurs unitaires sortants des segments incidents.
+   */
+  function levelConnectorAllowed(dirsA, dirsB, sameRoad) {
+    for (const a of dirsA || []) for (const b of dirsB || []) {
+      const dot = a.x * b.x + a.y * b.y;
+      if (dot < -.35) return true;              // continuation franche
+      if (sameRoad && dot < .2) return true;    // même route, coude doux
+    }
+    return false;
+  }
+
+  // Niveau de jonction d'un raccord : le pont impose son niveau au
+  // raccord d'approche, le portail de tunnel reste au sol, l'intérieur
+  // d'un tunnel garde son niveau négatif.
+  function junctionLevel(levels) {
+    const vals = (levels || []).filter(Number.isFinite);
+    if (!vals.length) return 0;
+    return Math.max(...vals);
+  }
+
 
   // ---- Streaming de tuiles --------------------------------------------------
   // Grille régulière en mètres monde, ancrée sur l'origine géographique
@@ -1134,6 +1276,140 @@
   }
 
 
+
+  // ---- Terrain et relief réels -------------------------------------------
+  // Une grille d'élévation par tuile de streaming (1 km), 17 x 17 points
+  // (pas de 62,5 m) : assez fin pour les coteaux et les rues pentues,
+  // assez léger pour l'iPhone. France : IGN RGE ALTI (API altimétrique
+  // Géoplateforme). Monde : tuiles Terrarium (AWS Open Data). Le modèle
+  // est le même des deux côtés, seuls les échantillons changent.
+  const TERRAIN_N = 17;
+
+  // Lissage cartoon : moyenne pondérée 3x3, intérieur seulement pour que
+  // les bords partagés entre tuiles voisines restent identiques (pas de
+  // couture). Les valeurs aberrantes (no-data) sont remplacées par la
+  // médiane des valeurs valides avant lissage.
+  function smoothTerrainValues(values, n, passes, strength) {
+    const size = n || TERRAIN_N;
+    let grid = (values || []).map(v => Number(v));
+    const valid = grid.filter(v => Number.isFinite(v) && v > -500 && v < 9000).sort((a, b) => a - b);
+    const fill = valid.length ? valid[Math.floor(valid.length / 2)] : 0;
+    grid = grid.map(v => (Number.isFinite(v) && v > -500 && v < 9000) ? v : fill);
+    const rounds = passes == null ? 2 : passes;
+    const k = strength == null ? .55 : Math.max(0, Math.min(1, strength));
+    for (let pass = 0; pass < rounds; pass++) {
+      const next = grid.slice();
+      for (let j = 1; j < size - 1; j++) for (let i = 1; i < size - 1; i++) {
+        const c = j * size + i;
+        const avg = (grid[c - size - 1] + grid[c - size] * 2 + grid[c - size + 1] +
+          grid[c - 1] * 2 + grid[c] * 4 + grid[c + 1] * 2 +
+          grid[c + size - 1] + grid[c + size] * 2 + grid[c + size + 1]) / 16;
+        next[c] = grid[c] + (avg - grid[c]) * k;
+      }
+      grid = next;
+    }
+    return grid;
+  }
+
+  function makeTerrainGrid(tx, ty, values, options) {
+    const opts = options || {};
+    const n = opts.n || TERRAIN_N;
+    const size = opts.size || TILE_SIZE;
+    if (!Array.isArray(values) || values.length !== n * n) return null;
+    const smoothed = opts.smooth === false ? values.map(Number)
+      : smoothTerrainValues(values, n, opts.passes, opts.strength);
+    if (smoothed.some(v => !Number.isFinite(v))) return null;
+    let min = Infinity, max = -Infinity, sum = 0;
+    for (const v of smoothed) { if (v < min) min = v; if (v > max) max = v; sum += v; }
+    return {
+      tx, ty, key: tileKey(tx, ty), n, size, values: smoothed,
+      source: opts.source || '', min, max, mean: sum / smoothed.length,
+      relief: max - min
+    };
+  }
+
+  // Échantillonnage bilinéaire, coordonnées monde en mètres. Hors grille,
+  // on clamp : l'altitude du bord se prolonge, ce qui évite les falaises
+  // quand la tuile voisine n'est pas encore chargée.
+  function sampleTerrainGrid(grid, x, y) {
+    if (!grid || !grid.values?.length) return null;
+    const n = grid.n, size = grid.size;
+    const fx = Math.max(0, Math.min(n - 1, ((x - grid.tx * size) / size) * (n - 1)));
+    const fy = Math.max(0, Math.min(n - 1, ((y - grid.ty * size) / size) * (n - 1)));
+    const i0 = Math.min(n - 2, Math.floor(fx)), j0 = Math.min(n - 2, Math.floor(fy));
+    const txr = fx - i0, tyr = fy - j0;
+    const v = grid.values;
+    const top = v[j0 * n + i0] * (1 - txr) + v[j0 * n + i0 + 1] * txr;
+    const bottom = v[(j0 + 1) * n + i0] * (1 - txr) + v[(j0 + 1) * n + i0 + 1] * txr;
+    return top * (1 - tyr) + bottom * tyr;
+  }
+
+  // Gradient d'élévation (montée par mètre) en x (est) et y (sud).
+  function terrainGradient(grid, x, y) {
+    if (!grid) return { gx: 0, gy: 0, grade: 0 };
+    const d = 18;
+    const gx = (sampleTerrainGrid(grid, x + d, y) - sampleTerrainGrid(grid, x - d, y)) / (2 * d);
+    const gy = (sampleTerrainGrid(grid, x, y + d) - sampleTerrainGrid(grid, x, y - d)) / (2 * d);
+    return { gx, gy, grade: Math.hypot(gx, gy) };
+  }
+
+  // Pente signée dans la direction de déplacement : > 0 montée, < 0 descente.
+  function slopeAlong(gradient, heading) {
+    if (!gradient) return 0;
+    return gradient.gx * Math.cos(heading || 0) + gradient.gy * Math.sin(heading || 0);
+  }
+
+  // Pose d'un bâtiment sur pente : sol de référence (médiane des coins),
+  // base prolongée jusqu'au point le plus bas (murs en aval), toit calé
+  // sur le sol de référence. Ni flottement, ni bâtiment enterré.
+  function buildingBaseElevation(samples) {
+    const vals = (samples || []).filter(v => Number.isFinite(v)).slice().sort((a, b) => a - b);
+    if (!vals.length) return { base: 0, floor: 0, min: 0, max: 0, drop: 0 };
+    const floor = vals[Math.floor(vals.length / 2)];
+    const min = vals[0], max = vals[vals.length - 1];
+    return { base: min - .35, floor, min, max, drop: max - min };
+  }
+
+  // Encodage Terrarium : hauteur = R*256 + G + B/256 - 32768.
+  function terrariumHeight(r, g, b) {
+    return r * 256 + g + b / 256 - 32768;
+  }
+
+  // Tuile slippy (Web Mercator) contenant un point, et position pixel
+  // globale du point à ce zoom (pour échantillonner l'image Terrarium).
+  function slippyTile(lat, lon, zoom) {
+    const z = zoom || 14;
+    const scale = Math.pow(2, z);
+    const latRad = Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180;
+    const x = Math.floor(((normalizeLon(lon) + 180) / 360) * scale);
+    const y = Math.floor((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * scale);
+    return { z, x: Math.max(0, Math.min(scale - 1, x)), y: Math.max(0, Math.min(scale - 1, y)) };
+  }
+  function mercatorPixel(lat, lon, zoom) {
+    const z = zoom || 14;
+    const scale = Math.pow(2, z) * 256;
+    const latRad = Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180;
+    return {
+      x: ((normalizeLon(lon) + 180) / 360) * scale,
+      y: (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * scale
+    };
+  }
+
+  // Monde (mètres, origine géographique) <-> lat/lon, convention moteur.
+  function worldToLatLon(origin, x, y) {
+    const cos = Math.max(.2, Math.abs(origin.cos || Math.cos(origin.lat * Math.PI / 180)));
+    return {
+      lat: origin.lat - y / 111320,
+      lon: normalizeLon(origin.lon + x / (111320 * cos))
+    };
+  }
+
+  function terrainTileCacheKey(origin, tx, ty, sourceKind) {
+    const lat = Math.round((origin?.lat || 0) * 10000) / 10000;
+    const lon = Math.round((origin?.lon || 0) * 10000) / 10000;
+    return 'terrain1:' + (sourceKind || 'world') + ':' + lat + ',' + lon + ':' + tx + ',' + ty;
+  }
+
   /*
    * Conduite arcade pure et testable : le vecteur vitesse (vx, vy) est
    * distinct du cap (a). L'angle de glisse (« slip ») est l'écart signé
@@ -1155,7 +1431,7 @@
    *   surtout en dérivant proprement, un peu en conduite propre rapide.
    * Entrées : state {a, vx, vy, boost}, input {steer -1..1, gas, brake,
    * hand, boost, assistDrift}, car {max, acc, turn, grip?, drift?, boostPower?},
-   * env {road, rain, roll}. Retourne le nouvel état + dx, dy du pas.
+   * env {road, rain, roll, grade}. Retourne le nouvel état + dx, dy du pas.
    */
   function driveStep(state, input, car, env, dt) {
     const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1169,6 +1445,9 @@
     const road = !env || env.road !== false;
     const rain = !!(env && env.rain);
     const roll = !!(env && env.roll);
+    // Pente réelle dans le sens de marche (>0 montée) : la gravité
+    // freine en montée, pousse en descente, plafond adapté en descente.
+    const grade = clampN(Number(env && env.grade) || 0, -.45, .45);
     const steer = roll ? 0 : clampN(Number(input?.steer) || 0, -1, 1);
     const gas = !roll && !!(input && input.gas);
     const brake = !roll && !!(input && input.brake);
@@ -1244,7 +1523,8 @@
     slip += (slipTarget - slip) * (1 - Math.exp(-slipRate * step));
     slip = clampN(slip, -.95, .95);
     // --- Vitesse longitudinale signée : gaz, frein, traînée, boost, dérive.
-    const cap = maxSpeed * (road ? 1 : .56) * (boosting ? 1.32 : 1);
+    const cap = maxSpeed * (road ? 1 : .56) * (boosting ? 1.32 : 1) *
+      (1 + clampN(-grade, 0, .35) * .4 - clampN(grade, 0, .35) * .25);
     const qStart = q;
     if (gas) q += accel * (boosting ? 1.45 : 1) * (drifting ? .55 : 1) * step;
     if (boosting) q += accel * 1.05 * boostCar * step; // poussée autonome
@@ -1253,6 +1533,11 @@
     if (hand && !drifting && q > 0) q *= Math.pow(.32, step); // frein à main sans glisse
     if (drifting) q *= Math.exp(-(.12 + .30 * Math.sin(Math.min(Math.abs(slip), 1))) * step);
     if (!road && q > 0) q *= Math.exp(-.55 * step);
+    // Gravité le long de la pente, bornée pour rester arcade : une rue
+    // à 30 % (San Francisco) retient ou lance franchement la voiture.
+    const slopeAccel = clampN(-9.81 * grade / Math.sqrt(1 + grade * grade), -4.2, 4.2);
+    if (!roll && Math.abs(q) > .4) q += slopeAccel * step;
+    else if (!roll && !gas && !brake && Math.abs(grade) > .06) q += slopeAccel * step * .55; // elle repart en arrière en forte pente
     q = Math.max(-13, q);
     if (q > cap) q = qStart > cap ? Math.max(cap, qStart - 22 * step) : cap; // plafond doux si déjà au-dessus (fin de boost)
     // Recomposition du vecteur vitesse : direction = cap - glisse.
@@ -1275,11 +1560,11 @@
     return {
       a, vx, vy, v: q, speed, slip, drifting, boosting,
       assistDrift: assistActive, assistSign, assistTimer,
-      boost: gauge, boostGain, dx: vx * step, dy: vy * step
+      boost: gauge, boostGain, grade, slopeAccel, dx: vx * step, dy: vy * step
     };
   }
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, driveStep };
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, LEVEL_HEIGHT, structureFromTags, edgeLevel, isStructureEdge, edgeSurfaceLevel, pickRoad, levelConnectorAllowed, junctionLevel, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);
