@@ -12,12 +12,20 @@ Jeu de conduite arcade sur cartes réelles OpenStreetMap : pars de Pau, territoi
 | Web autonome | Serveur statique personnel ou autre hébergeur | Compatible : servir la racine du dépôt |
 | PC Windows | Exécutable portable x64 (Electron) | Prototype généré par GitHub Actions |
 | macOS | Application desktop | Prévu, non construit ni testé |
-| Téléphone / tablette | Navigateur mobile, approche responsive | À valider et améliorer |
+| Téléphone / tablette | Navigateur mobile, interface tactile | Fonctionnel, testé sur iPhone ; optimisations continues |
 | Application mobile installable | PWA, puis wrapper natif si utile | À étudier |
 
 **Version web :** https://fff3347.github.io/PAU-OVERDRIVE/
 
 **Télécharger le prototype Windows :** ouvrir [la dernière compilation](https://github.com/FFF3347/PAU-OVERDRIVE/actions/workflows/build-windows.yml), choisir une exécution réussie, puis télécharger l'artefact `OVERDRIVE-Windows-x64`. L'artefact est temporaire (14 jours). Ce n'est pas encore une version de distribution signée.
+
+## Comment jouer
+
+1. **Jouer à Pau** : un tap sur l'écran d'accueil, le territoire d'origine démarre immédiatement.
+2. **Choisir une adresse** : tape une adresse, une ville ou un lieu, n'importe où dans le monde, puis touche le bon résultat — la carte se charge et la partie démarre directement, sur la route la plus proche de l'adresse. Le trafic respecte le côté de conduite du pays et les sens uniques ; les panneaux affichent les noms de rues.
+3. **Mes lieux** : tes favoris et adresses récentes se relancent en un tap, depuis l'accueil ou la page des lieux.
+4. En roulant, la carte se prolonge toute seule par tuiles de 1 km (streaming) : pas de bord de carte, même loin de la zone de départ.
+5. Les réglages fins (taille de zone en km, ajustement sur la carte, coordonnées, import/export) sont dans **Options avancées**, repliées par défaut.
 
 ### Lancer sur PC
 
@@ -25,6 +33,7 @@ Jeu de conduite arcade sur cartes réelles OpenStreetMap : pars de Pau, territoi
 - Desktop développeur : installer Node.js 22+, lancer `npm install`, puis `npm start`.
 - Build portable Windows : `npm run dist:win` (Windows x64).
 - Les données cartographiques dynamiques et les services de recherche nécessitent Internet.
+- Tests automatisés : `node scripts/validate-game.mjs` et `node scripts/test-world.mjs`.
 
 ## État actuel
 
@@ -78,7 +87,17 @@ Exploration de la carte, conduite arcade et interactions avec l'environnement.
 - `scripts/` : validation et préparation des assets desktop.
 - `docs/architecture-overdrive.md` : architecture cible et stratégie de migration.
 - `docs/distribution-and-platforms.md` : stratégie multi-appareils et multi-formats.
-- `docs/audit-technique-initial.md` : audit technique historique.
+- `docs/graphics-pipeline.md` : pipeline graphique, interface, cache et streaming.
+- `docs/audit-technique-initial.md` : audit technique historique (ancien nom PAU OVERDRIVE).
+
+## Limites connues
+
+- La recherche d'adresse et la première traversée d'une zone dépendent de services publics (Nominatim, Overpass) sans garantie de disponibilité ni de débit ; le cache local (territoires, tuiles, réponses cartographiques) prend le relais ensuite.
+- Les zones très denses peuvent différer les bâtiments pour garder le jeu fluide ; le streaming complète en roulant.
+- Le décor IGN/Enedis reste propre au territoire de Pau ; ailleurs, le décor vient d'OpenStreetMap.
+- La progression est locale au navigateur, sans synchronisation entre appareils, et il n'y a pas encore de multijoueur.
+- Le joueur reste libre de rouler à contresens : seul le trafic respecte le sens de circulation (arcade oblige).
+- Le dépôt GitHub et l'URL GitHub Pages conservent le nom historique PAU-OVERDRIVE ; les clés de sauvegarde et de cache locales aussi, pour ne perdre aucune donnée.
 
 ## Principes de développement
 

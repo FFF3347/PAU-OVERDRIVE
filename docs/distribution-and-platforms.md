@@ -1,12 +1,14 @@
 # WORLD OVERDRIVE — stratégie multi-plateforme et multi-distribution
 
+**Roule chez toi. Roule partout.** Le produit desktop porte le nom WORLD OVERDRIVE ; le dépôt GitHub et l'URL GitHub Pages conservent le nom historique PAU-OVERDRIVE tant que Fred n'a pas décidé leur renommage.
+
 **Décision produit :** un jeu, un cœur fonctionnel partagé, plusieurs surfaces d'exécution et plusieurs modes de diffusion. La cible comprend téléphone, tablette, PC et potentiellement Mac.
 
 ## 1. Deux axes indépendants
 
 ### Supports d'exécution
 
-- **Téléphone et tablette :** navigateur mobile en priorité, avec interface tactile responsive. Une PWA installable est une évolution possible. Un wrapper natif (par exemple Capacitor) sera évalué si les limites du navigateur le justifient.
+- **Téléphone et tablette :** navigateur mobile en priorité, interface tactile pensée mobile d'abord (choix du lieu en un tap), testée sur iPhone. Une PWA installable est une évolution possible. Un wrapper natif (par exemple Capacitor) sera évalué si les limites du navigateur le justifient.
 - **PC :** navigateur web et application desktop autonome.
 - **Mac :** navigateur web dès maintenant ; application desktop Electron à construire et tester sur macOS.
 - **Manette :** cible de confort commune aux versions desktop, sans remplacer tactile et clavier/souris.

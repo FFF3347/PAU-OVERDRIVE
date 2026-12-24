@@ -70,6 +70,13 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 - Le premier lancement nécessite toujours une connexion pour installer le Service Worker et récupérer les données non encore présentes. La prise en charge du mode hors ligne dépend des ressources déjà mises en cache et de la politique de stockage du navigateur.
 
 
+## Interface, noms de rues et choix du lieu — 24 décembre 2026
+
+- Panneaux et noms de rues : rue courante dans le HUD, panneaux aux intersections proches et étiquettes sur les grands axes et la minimap, avec anti-collision écran.
+- Sens de circulation local : le trafic roule du côté du pays du territoire et respecte les sens uniques OSM ; mention « conduite à gauche » dans le HUD le cas échéant.
+- Choix du lieu simplifié : accueil avec lieu actuel et trois entrées lisibles, résultat d'adresse = chargement puis démarrage directs, options avancées repliées, gros boutons tactiles.
+- Les tuiles streamées sont persistées dans IndexedDB et réutilisées au rechargement ; le cache applicatif du service worker est versionné (v10 au 24 décembre 2026).
+
 ## Road visibility culling
 
 Road segments are retained for rendering whenever their projected segment bounding box intersects the viewport (with a safety margin that includes road width). Visibility is tested against both projected endpoints, avoiding false culling when a long segment crosses the screen while both endpoints and its midpoint lie outside it.
