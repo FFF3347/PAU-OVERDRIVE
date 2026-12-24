@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), cv=$('view'), ctx=cv.getContext('2d'), mini=$('mini'), mx=mini.getContext('2d');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y), TAU=Math.PI*2, lerp=(a,b,t)=>a+(b-a)*t, angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[],normalizeLon:v=>v,lonDelta:(a,b)=>a-b,boundsAroundKm:(lat,lon)=>[lat-.015,lon-.02,lat+.015,lon+.02],boundsSizeKm:()=>({widthKm:3,heightKm:3}),crossesAntimeridian:()=>false,splitBoundsForOverpass:b=>[b],parsePlaceResult:()=>null,placeKey:()=>'',upsertRecentPlace:(l,x)=>[x],toggleFavoritePlace:(l,x)=>[x],approxTimezoneForLon:()=>'Etc/GMT',tileCacheKey:b=>'tile:'+b.join(','),pruneTileEntries:()=>[],buildingStyle:()=>({type:'yes',seed:1,levels:0,roofLevels:0,roofShape:'flat',roofMaterial:'gravel',facadeMaterial:'plaster',facadeColor:'#c9b8a3',roofColor:'#8b8b84',groundUse:'residential',litRatio:.5}),sunVector:()=>({x:.4,y:.6,z:.6,elevation:.6,isDay:true,dusk:false}),faceShade:()=>1,roofPlan:()=>({kind:'flat',ridge:null}),buildingLOD:()=>1,shadeHex:(c)=>c,hash01:()=>.5};
+const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[],normalizeLon:v=>v,lonDelta:(a,b)=>a-b,boundsAroundKm:(lat,lon)=>[lat-.015,lon-.02,lat+.015,lon+.02],boundsSizeKm:()=>({widthKm:3,heightKm:3}),crossesAntimeridian:()=>false,splitBoundsForOverpass:b=>[b],parsePlaceResult:()=>null,placeKey:()=>'',upsertRecentPlace:(l,x)=>[x],toggleFavoritePlace:(l,x)=>[x],approxTimezoneForLon:()=>'Etc/GMT',tileCacheKey:b=>'tile:'+b.join(','),pruneTileEntries:()=>[],buildingStyle:()=>({type:'yes',seed:1,levels:0,roofLevels:0,roofShape:'flat',roofMaterial:'gravel',facadeMaterial:'plaster',facadeColor:'#c9b8a3',roofColor:'#8b8b84',groundUse:'residential',litRatio:.5}),sunVector:()=>({x:.4,y:.6,z:.6,elevation:.6,isDay:true,dusk:false}),faceShade:()=>1,roofPlan:()=>({kind:'flat',ridge:null}),roofMesh:(poly)=>({kind:'flat',outline:poly,faces:[{pts:poly.map(p=>({x:p.x,y:p.y,h:0}))}],creases:[],boundary:[],apex:null,axis:{x:1,y:0},across:0,coverage:1}),offsetPolygon:(poly)=>poly,buildingLOD:()=>1,shadeHex:(c)=>c,hash01:()=>.5};
 let territoryConfig=null;let pendingCountryCode='';let pendingPlace=null;let autoPlayPlace=null;let autoPlayPau=false;let territoryLocalHour=null,clockTerritoryId='';
 function territoryBounds(){const b=territoryConfig?.bounds;if(!b||![b.south,b.west,b.north,b.east].every(Number.isFinite)||b.south>=b.north||b.west>=b.east)throw Error('Manifeste territorial invalide : emprise absente ou incorrecte');return[b.south,b.west,b.north,b.east]}
 async function loadTerritoryConfig(){const response=await fetch('./data/territories/pau.json',{cache:'no-store',headers:{Accept:'application/json'}});if(!response.ok)throw Error('Manifeste territorial indisponible (HTTP '+response.status+')');const config=await response.json();if(config.schemaVersion!==1||!config.id||!config.displayName||!config.center||!Number.isFinite(config.center.latitude)||!Number.isFinite(config.center.longitude)||!config.spawn||!Number.isFinite(config.spawn.latitude)||!Number.isFinite(config.spawn.longitude)||!config.data?.roads||!config.data?.buildings)throw Error('Manifeste territorial incomplet');territoryConfig=config;territoryBounds();const lat=$('lat'),lon=$('lon'),load=$('load');if(lat)lat.value=String(config.center.latitude);if(lon)lon.value=String(config.center.longitude);document.title=config.displayName+' — WORLD OVERDRIVE';const label=$('citylabel');if(label)label.textContent=config.displayName.toLocaleUpperCase('fr-FR');return config}let seed=71;function rand(){seed=(Math.imul(seed,1664525)+1013904223)|0;return (seed>>>0)/4294967296}function pick(a){return a[Math.floor(rand()*a.length)]}
@@ -551,59 +551,66 @@ function pickStableColor(seed) {
 }
 function drawRoof(b, st, sun, lod, cx, cy) {
   const plan = b.plan || { kind: 'flat', ridge: null };
-  const expand = p => ({ x: cx + (p.x - cx) * 1.035, y: cy + (p.y - cy) * 1.035 });
-  const eavePts = b.poly.map(expand);
-  const eave = eavePts.map(p => project(p, b.h));
   const roofFill = lod >= 1 ? (b._roofPattern || (b._roofPattern = materialPattern(st.roofMaterial, st.roofColor))) : st.roofColor;
   const upShade = sun.isDay ? .82 + Math.max(0, sun.z) * .38 : .72;
-  if (plan.kind === 'flat' || !plan.ridge || b.roofH <= 0) {
+  // Maillage exact de l'empreinte (voir World.roofMesh) : aucun pan
+  // croisé, couverture complète, débord régulier. Mis en cache par
+  // niveau de détail, régénéré seulement si le LOD change.
+  b._roofMeshes = b._roofMeshes || {};
+  const mesh = b._roofMeshes[lod] || (b._roofMeshes[lod] = World.roofMesh(
+    b.poly, plan.kind, b.roofH,
+    lod === 2 ? { stepU: 3, stepV: 2.4 } : lod === 1 ? { stepU: 5, stepV: 4 } : { stepU: 9, stepV: 7 }
+  ));
+  if (mesh.kind === 'flat' || b.roofH <= 0) {
+    const eave = mesh.outline.map(p => project(p, b.h));
     poly(eave, roofFill, 'rgba(22,34,40,.95)', Math.max(1.2, z * .42));
     if (lod >= 1) shadeOverlay(eave, upShade);
-    // Acrotère : liseré intérieur relevé.
-    const inner = b.poly.map(p => project({ x: cx + (p.x - cx) * .93, y: cy + (p.y - cy) * .93 }, b.h + .28));
+    // Acrotère : liseré intérieur relevé, décalage régulier du mur.
+    const inner = World.offsetPolygon(b.poly, -.4).map(p => project(p, b.h + .28));
     ctx.beginPath();
     inner.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
     ctx.closePath(); ctx.strokeStyle = 'rgba(235,228,210,.55)'; ctx.lineWidth = Math.max(1, z * .35); ctx.stroke();
     if (lod === 2) drawRoofDetails(b, st, sun, cx, cy, null);
     return;
   }
-  const ridge = plan.ridge.map(p => project(p, b.h + b.roofH));
-  const axis = plan.axis;
-  const sideOf = p => Math.sign(-(p.x - cx) * axis.y + (p.y - cy) * axis.x) || 1;
-  if (plan.kind === 'skillion') {
-    const raised = eavePts.map(p => project(p, b.h + (sideOf(p) > 0 ? b.roofH : 0)));
-    poly(raised, roofFill, 'rgba(230,220,196,.5)', 1);
-    if (lod >= 1) shadeOverlay(raised, upShade * .96);
-    return;
+  // Remplissage sous le bord du toit : pignons verticaux en 2 pans,
+  // fascia sous le débord. Chaque segment du bord subdivisé est fermé
+  // entre le haut du mur et la hauteur réelle du toit à cet endroit.
+  for (const seg of mesh.boundary) {
+    if (Math.max(seg.a.h, seg.b.h) < .04) continue;
+    const quad = [
+      project(seg.a, b.h), project(seg.b, b.h),
+      project(seg.b, b.h + seg.b.h), project(seg.a, b.h + seg.a.h)
+    ];
+    poly(quad, plan.kind === 'hipped' ? roofFill : st.facadeColor, 'rgba(40,52,50,.45)', .6);
   }
-  // Pans de toit : points d'égout de chaque côté + faîtage.
-  for (const side of [1, -1]) {
-    const pts = eavePts.filter(p => sideOf(p) === side);
-    if (pts.length < 2) continue;
-    const slope = [...pts.map(p => project(p, b.h)), ridge[1], ridge[0]];
-    poly(slope, roofFill, 'rgba(22,34,40,.9)', Math.max(1, z * .36));
-    const normal = { x: -axis.y * side, y: axis.x * side };
-    if (lod >= 1) shadeOverlay(slope, World.faceShade(normal.x, normal.y, sun) * (0.72 + upShade * .34));
+  // Faces triées de loin en près (profondeur au sol projetée).
+  const drawn = mesh.faces.map(face => {
+    const pts = face.pts.map(p => project(p, b.h + p.h));
+    const depth = face.pts.reduce((sum, p) => sum + project(p).y, 0) / face.pts.length;
+    return { face, pts, depth };
+  }).sort((a, b2) => a.depth - b2.depth);
+  for (const { face, pts } of drawn) {
+    poly(pts, roofFill);
+    if (lod >= 1) {
+      const n = face.normal;
+      const slopeShade = Math.hypot(n.x, n.y) < .08 ? upShade
+        : World.faceShade(n.x, n.y, sun) * (0.72 + upShade * .34);
+      shadeOverlay(pts, slopeShade);
+    }
   }
-  // Pignons (façade) ou croupes (toit) aux extrémités du faîtage.
-  for (const end of [0, 1]) {
-    const sign = end === 0 ? -1 : 1;
-    const corners = b.poly.filter(p => Math.sign((p.x - cx) * axis.x + (p.y - cy) * axis.y) === sign)
-      .sort((p, q) => sideOf(p) - sideOf(q));
-    if (corners.length < 2) continue;
-    const tri = [project(expand(corners[0]), b.h), project(expand(corners[corners.length - 1]), b.h), ridge[end]];
-    poly(tri, plan.kind === 'hipped' ? roofFill : st.facadeColor, 'rgba(40,52,50,.5)', .7);
-    if (lod >= 1) shadeOverlay(tri, World.faceShade(axis.x * sign, axis.y * sign, sun));
+  // Encrage : bord du toit et vraies arêtes de changement de pente.
+  ctx.strokeStyle = 'rgba(18,28,34,.92)';
+  ctx.lineCap = 'round';
+  for (const edge of mesh.creases) {
+    const a = project(edge.a, b.h + edge.a.h), c = project(edge.b, b.h + edge.b.h);
+    ctx.lineWidth = edge.boundary ? Math.max(1.3, z * .5) : Math.max(1, z * .38);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y); ctx.stroke();
   }
-  // Faîtage et gouttières soulignés.
-  ctx.beginPath(); ctx.moveTo(ridge[0].x, ridge[0].y); ctx.lineTo(ridge[1].x, ridge[1].y);
-  ctx.strokeStyle = 'rgba(18,28,34,.95)'; ctx.lineWidth = Math.max(1.6, z * .62); ctx.stroke();
-  ctx.beginPath();
-  eave.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-  ctx.closePath(); ctx.strokeStyle = 'rgba(18,28,34,.9)'; ctx.lineWidth = Math.max(1.3, z * .5); ctx.stroke();
-  if (lod === 2) drawRoofDetails(b, st, sun, cx, cy, plan);
+  if (lod === 2) drawRoofDetails(b, st, sun, cx, cy, mesh);
 }
-function drawRoofDetails(b, st, sun, cx, cy, plan) {
+function drawRoofDetails(b, st, sun, cx, cy, mesh) {
+  const plan = b.plan || { kind: 'flat', ridge: null };
   const seed = st.seed;
   const boxAt = (x, y, w, d, h, color) => {
     const pts = [{ x: x - w / 2, y: y - d / 2 }, { x: x + w / 2, y: y - d / 2 }, { x: x + w / 2, y: y + d / 2 }, { x: x - w / 2, y: y + d / 2 }];
@@ -625,10 +632,9 @@ function drawRoofDetails(b, st, sun, cx, cy, plan) {
     return;
   }
   // Toit en pente : cheminée sur le faîtage, fenêtre de toit, panneaux.
-  const t = .3 + seeded01(seed, 1085) * .4;
-  const ridgePt = { x: lerp(plan.ridge[0].x, plan.ridge[1].x, t), y: lerp(plan.ridge[0].y, plan.ridge[1].y, t) };
+  const ridgePt = mesh && mesh.apex ? mesh.apex : { x: cx, y: cy, h: b.roofH };
   if (st.houseLike || seeded01(seed, 1068) < .55) {
-    const base = b.h + b.roofH;
+    const base = b.h + (ridgePt.h || b.roofH);
     const pts = [{ x: ridgePt.x - .4, y: ridgePt.y - .4 }, { x: ridgePt.x + .4, y: ridgePt.y - .4 }, { x: ridgePt.x + .4, y: ridgePt.y + .4 }, { x: ridgePt.x - .4, y: ridgePt.y + .4 }];
     const ground = pts.map(p => project(p, base - .5)), top = pts.map(p => project(p, base + 1.15));
     for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; poly([ground[i], ground[j], top[j], top[i]], World.shadeHex('#96604c', i % 2 ? .75 : .95)); }
@@ -642,6 +648,7 @@ function drawRoofDetails(b, st, sun, cx, cy, plan) {
     };
     return [at(t0, f0), at(t1, f0), at(t1, f1), at(t0, f1)];
   };
+  if (!plan.ridge || (mesh && mesh.coverage < .8) || !inPoly(plan.ridge[0], b.poly) || !inPoly(plan.ridge[1], b.poly)) return;
   const sunSide = (-plan.axis.y * sun.x + plan.axis.x * sun.y) >= 0 ? 1 : -1;
   if (seeded01(seed, 1102) < .65) poly(slopeQuad(sunSide, .42, .58, .3, .62, .06), nightGlass(sun), 'rgba(220,232,238,.65)', .8);
   if (seeded01(seed, 1051) < .42) {

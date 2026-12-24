@@ -183,4 +183,36 @@ assert.equal(World.buildingLOD(100), 2);
 assert.equal(World.buildingLOD(500), 1);
 assert.equal(World.buildingLOD(2000), 0);
 
+// Maillage de toiture : couverture exacte, aucun pan croisé, cas capture iPhone.
+const roofCases = {
+  rect, square: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 9 }, { x: 0, y: 9 }],
+  long: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 6 }, { x: 0, y: 6 }],
+  lShape, tShape,
+  irregular: [{ x: 0, y: 0 }, { x: 9, y: 1 }, { x: 15, y: 4 }, { x: 13, y: 9 }, { x: 7, y: 11 }, { x: 2, y: 8 }, { x: -1, y: 4 }],
+  concave: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 12 }, { x: 8, y: 12 }, { x: 8, y: 5 }, { x: 4, y: 5 }, { x: 4, y: 12 }, { x: 0, y: 12 }]
+};
+for (const [name, shape] of Object.entries(roofCases)) {
+  for (const kind of ['gabled', 'hipped']) {
+    const mesh = World.roofMesh(shape, kind, 3);
+    assert.ok(mesh.faces.length > 0, name + ' ' + kind + ' faces');
+    assert.ok(Math.abs(mesh.areaRatio - 1) < .01, name + ' ' + kind + ' couverture exacte: ' + mesh.areaRatio);
+    for (const face of mesh.faces) {
+      assert.equal(face.pts.length, 3);
+      for (const pt of face.pts) assert.ok(Number.isFinite(pt.x + pt.y + pt.h) && pt.h >= 0 && pt.h <= 3.001, name + ' hauteur bornée');
+    }
+    // Bord en 4 pans à hauteur nulle ; pignons en 2 pans fermés par boundary.
+    if (kind === 'hipped') assert.ok(mesh.boundary.every(seg => seg.a.h < .35 && seg.b.h < .35), name + ' égouts bas');
+    if (kind === 'gabled') assert.ok(mesh.boundary.some(seg => Math.max(seg.a.h, seg.b.h) > 1), name + ' pignon présent');
+    assert.ok(mesh.apex && mesh.apex.h > 1.2, name + ' ' + kind + ' faîtage visible');
+  }
+}
+// Débord régulier : l'outline élargi reste simple et plus grand, sans distorsion radiale.
+const offsetRect = World.offsetPolygon(rect, .35);
+assert.ok(offsetRect.length >= 4 && Math.min(...offsetRect.map(p => p.x)) < -.3 && Math.max(...offsetRect.map(p => p.x)) > 16.3);
+// Faîtage du rectangle 2 pans : arêtes hautes le long du grand axe.
+const rectMesh = World.roofMesh(rect, 'gabled', 3);
+assert.ok(rectMesh.creases.some(e => e.a.h > 2.9 && e.b.h > 2.9 && Math.abs(e.a.y - 5) < .6 && Math.abs(e.b.y - 5) < .6), 'faîtage centré');
+assert.equal(World.roofMesh(rect, 'flat', 0).kind, 'flat');
+
+
 console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings');

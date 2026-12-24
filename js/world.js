@@ -570,6 +570,256 @@
     };
   }
 
+  /*
+   * Maillage de toiture robuste pour empreinte quelconque.
+   *
+   * L'ancien rendu reliait les sommets situés d'un même côté du
+   * faîtage en un seul polygone : dès que l'empreinte n'était pas un
+   * rectangle (L, longiligne, cadastre irrégulier), les pans se
+   * croisaient en papillon et ne couvraient pas les murs.
+   *
+   * Ici, l'empreinte (élargie d'un débord régulier) est découpée en
+   * tranches perpendiculaires à l'axe du toit, aux abscisses de tous
+   * ses sommets : chaque tranche intersecte le polygone en intervalles
+   * exacts, subdivisés puis triangulés. La hauteur d'un point est
+   * fonction de sa distance aux égouts (4 pans : tous les bords ;
+   * 2 pans : les bords parallèles à l'axe, les pignons restent
+   * verticaux), plafonnée à la hauteur de toit. Le faîtage émerge de
+   * ce champ de hauteur, suit les ailes en L/T et ne peut pas croiser :
+   * chaque triangle est dans l'empreinte, leur union la couvre
+   * exactement, et seules les arêtes de changement de pente sont
+   * retournées pour l'encrage.
+   */
+  function cleanPolygon(poly) {
+    const pts = [];
+    for (const p of poly || []) {
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 1e-6) pts.push({ x: p.x, y: p.y });
+    }
+    if (pts.length > 1 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) <= 1e-6) pts.pop();
+    return pts;
+  }
+  function polygonSignedArea(poly) {
+    let area = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      area += p.x * q.y - q.x * p.y;
+    }
+    return area / 2;
+  }
+  function segmentsCross(a, b, c, d) {
+    const orient = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    const o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
+    return ((o1 > 1e-9 && o2 < -1e-9) || (o1 < -1e-9 && o2 > 1e-9)) &&
+      ((o3 > 1e-9 && o4 < -1e-9) || (o3 < -1e-9 && o4 > 1e-9));
+  }
+  function polygonIsSimple(poly) {
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        if (segmentsCross(poly[i], poly[(i + 1) % n], poly[j], poly[(j + 1) % n])) return false;
+      }
+    }
+    return true;
+  }
+  // Débord régulier : décalage de chaque mur vers l'extérieur, coins
+  // en onglet borné (biseau si l'onglet part trop loin). Repli sur
+  // l'empreinte d'origine si le résultat n'est pas un polygone simple
+  // plausible (concavité trop étroite pour le débord demandé).
+  function offsetPolygon(poly, distance) {
+    const pts = cleanPolygon(poly);
+    if (pts.length < 3 || !distance) return pts;
+    const area = polygonSignedArea(pts);
+    if (!area) return pts;
+    const normals = pts.map((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1;
+      return area > 0 ? { x: dy / len, y: -dx / len } : { x: -dy / len, y: dx / len };
+    });
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const prev = (i + pts.length - 1) % pts.length;
+      const n1 = normals[prev], n2 = normals[i];
+      const p = pts[i];
+      const a = { x: p.x + n1.x * distance, y: p.y + n1.y * distance };
+      const b = { x: p.x + n2.x * distance, y: p.y + n2.y * distance };
+      const d1 = { x: pts[i].x - pts[prev].x, y: pts[i].y - pts[prev].y };
+      const d2 = { x: pts[(i + 1) % pts.length].x - p.x, y: pts[(i + 1) % pts.length].y - p.y };
+      const denom = d1.x * d2.y - d1.y * d2.x;
+      let miter = null;
+      if (Math.abs(denom) > 1e-9) {
+        const t = ((b.x - a.x) * d2.y - (b.y - a.y) * d2.x) / denom;
+        miter = { x: a.x + d1.x * t, y: a.y + d1.y * t };
+      }
+      if (miter && Math.hypot(miter.x - p.x, miter.y - p.y) <= Math.abs(distance) * 3) out.push(miter);
+      else out.push(a, b);
+    }
+    const cleaned = cleanPolygon(out);
+    const outArea = polygonSignedArea(cleaned);
+    if (cleaned.length < 3 || Math.sign(outArea) !== Math.sign(area)) return pts;
+    const ratio = Math.abs(outArea) / Math.abs(area);
+    if (distance > 0 && (ratio < 1 || ratio > 1.8)) return pts;
+    if (distance < 0 && (ratio > 1 || ratio < .25)) return pts;
+    return polygonIsSimple(cleaned) ? cleaned : pts;
+  }
+  function pointSegmentDistance(p, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+    return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+  }
+
+  function roofMesh(poly, shape, roofH, options) {
+    const opts = options || {};
+    const footprint = cleanPolygon(poly);
+    const plan = roofPlan(footprint, shape);
+    const overhang = opts.overhang == null ? .35 : opts.overhang;
+    const outline = offsetPolygon(footprint, overhang);
+    if (plan.kind === 'flat' || !(roofH > 0)) {
+      return {
+        kind: 'flat', outline, faces: [{ pts: outline.map(p => ({ x: p.x, y: p.y, h: 0 })) }],
+        creases: [], boundary: [], apex: null, axis: plan.axis || { x: 1, y: 0 },
+        across: plan.across || 0, along: plan.along || 0, coverage: plan.coverage || 1, areaRatio: 1
+      };
+    }
+    const axis = plan.axis, perp = { x: -axis.y, y: axis.x };
+    const uv = outline.map(p => ({ u: p.x * axis.x + p.y * axis.y, v: p.x * perp.x + p.y * perp.y }));
+    const uValues = uv.map(p => p.u), vValues = uv.map(p => p.v);
+    const uMin = Math.min(...uValues), uMax = Math.max(...uValues);
+    const vMin = Math.min(...vValues), vMax = Math.max(...vValues);
+    const vMid = (vMin + vMax) / 2;
+    const slope = roofH / Math.max(.8, plan.across);
+    // Égouts : bords à peu près parallèles à l'axe en 2 pans (les
+    // pignons, perpendiculaires, ne font pas chuter la hauteur) ;
+    // tous les bords en 4 pans.
+    const edges = outline.map((p, i) => ({ a: p, b: outline[(i + 1) % outline.length] }));
+    let eaveEdges = edges;
+    if (plan.kind === 'gabled') {
+      const parallel = edges.filter(e => {
+        const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, len = Math.hypot(dx, dy) || 1;
+        return Math.abs((dx * axis.x + dy * axis.y) / len) > .5;
+      });
+      if (parallel.length) eaveEdges = parallel;
+    }
+    const heightAt = p => {
+      if (plan.kind === 'skillion') {
+        const v = p.x * perp.x + p.y * perp.y;
+        return roofH * Math.max(0, Math.min(1, (v - vMin) / Math.max(.1, vMax - vMin)));
+      }
+      let d = Infinity;
+      for (const e of eaveEdges) d = Math.min(d, pointSegmentDistance(p, e.a, e.b));
+      return Math.min(roofH, slope * d);
+    };
+    const stepU = opts.stepU || 2.4, stepV = opts.stepV || 1.8;
+    // Abscisses de coupe : tous les sommets, subdivisées si trop espacées.
+    const critical = [...new Set(uValues.map(u => Math.round(u * 1e4) / 1e4))].sort((a, b) => a - b);
+    const cuts = [];
+    for (let i = 0; i < critical.length; i++) {
+      if (i) {
+        const span = critical[i] - critical[i - 1];
+        const extra = Math.floor(span / stepU);
+        for (let k = 1; k <= extra; k++) cuts.push(critical[i - 1] + span * k / (extra + 1));
+      }
+      cuts.push(critical[i]);
+    }
+    const vAtEdge = (edgeIndex, u) => {
+      const a = uv[edgeIndex], b = uv[(edgeIndex + 1) % uv.length];
+      const t = Math.abs(b.u - a.u) < 1e-9 ? 0 : Math.max(0, Math.min(1, (u - a.u) / (b.u - a.u)));
+      return a.v + (b.v - a.v) * t;
+    };
+    const faces = [];
+    let apex = null;
+    const vertex = (u, v) => {
+      const p = { x: axis.x * u + perp.x * v, y: axis.y * u + perp.y * v };
+      const vertex3 = { x: p.x, y: p.y, h: heightAt(p) };
+      if (!apex || vertex3.h > apex.h) apex = vertex3;
+      return vertex3;
+    };
+    const addFace = pts => {
+      const area2 = Math.abs((pts[1].x - pts[0].x) * (pts[2].y - pts[0].y) - (pts[2].x - pts[0].x) * (pts[1].y - pts[0].y)) / 2;
+      if (area2 < 1e-4) return;
+      const ux = pts[1].x - pts[0].x, uy = pts[1].y - pts[0].y, uz = pts[1].h - pts[0].h;
+      const vx = pts[2].x - pts[0].x, vy = pts[2].y - pts[0].y, vz = pts[2].h - pts[0].h;
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      const len = Math.hypot(nx, ny, nz) || 1;
+      faces.push({ pts, area: area2, normal: { x: nx / len, y: ny / len, z: nz / len } });
+    };
+    for (let s = 0; s + 1 < cuts.length; s++) {
+      const u0 = cuts[s], u1 = cuts[s + 1];
+      if (u1 - u0 < 1e-6) continue;
+      const um = (u0 + u1) / 2;
+      const crossings = [];
+      for (let i = 0; i < uv.length; i++) {
+        const a = uv[i], b = uv[(i + 1) % uv.length];
+        if ((a.u <= um && b.u > um) || (b.u <= um && a.u > um)) crossings.push({ v: vAtEdge(i, um), edge: i });
+      }
+      crossings.sort((p, q) => p.v - q.v);
+      for (let k = 0; k + 1 < crossings.length; k += 2) {
+        const low = crossings[k], high = crossings[k + 1];
+        if (high.v - low.v < 1e-6) continue;
+        const lo0 = vAtEdge(low.edge, u0), hi0 = vAtEdge(high.edge, u0);
+        const lo1 = vAtEdge(low.edge, u1), hi1 = vAtEdge(high.edge, u1);
+        const width = Math.max(hi0 - lo0, hi1 - lo1, high.v - low.v);
+        const rows = Math.max(1, Math.ceil(width / stepV));
+        const fractions = [];
+        for (let r = 0; r <= rows; r++) fractions.push(r / rows);
+        // Le faîtage (v = vMid) est une ligne de coupe : les pans se
+        // rejoignent exactement dessus, sans facette qui le traverse.
+        const ridgeFraction = (vMid - low.v) / (high.v - low.v);
+        if (ridgeFraction > .02 && ridgeFraction < .98) fractions.push(ridgeFraction);
+        fractions.sort((a, b) => a - b);
+        const grid = [u0, u1].map((u, side) => {
+          const lo = side ? lo1 : lo0, hi = side ? hi1 : hi0;
+          return fractions.map(f => vertex(u, lo + (hi - lo) * f));
+        });
+        for (let r = 0; r + 1 < fractions.length; r++) {
+          addFace([grid[0][r], grid[1][r], grid[1][r + 1]]);
+          addFace([grid[0][r], grid[1][r + 1], grid[0][r + 1]]);
+        }
+      }
+    }
+    // Arêtes à encrer : bord du toit et changements de pente nets.
+    const edgeMap = new Map();
+    const keyOf = p => Math.round(p.x * 1000) + ',' + Math.round(p.y * 1000);
+    for (const face of faces) {
+      for (let i = 0; i < 3; i++) {
+        const a = face.pts[i], b = face.pts[(i + 1) % 3];
+        const key = [keyOf(a), keyOf(b)].sort().join('|');
+        if (!edgeMap.has(key)) edgeMap.set(key, { a, b, faces: [] });
+        edgeMap.get(key).faces.push(face);
+      }
+    }
+    const creases = [];
+    for (const edge of edgeMap.values()) {
+      if (edge.faces.length === 1) { creases.push({ a: edge.a, b: edge.b, boundary: true }); continue; }
+      const [f, g] = edge.faces;
+      const dot = f.normal.x * g.normal.x + f.normal.y * g.normal.y + f.normal.z * g.normal.z;
+      if (dot < .80) creases.push({ a: edge.a, b: edge.b, boundary: false });
+    }
+    // Bord subdivisé avec hauteurs : remplissage des pignons et fascia.
+    const boundary = [];
+    for (const e of edges) {
+      const len = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y);
+      const parts = Math.max(1, Math.ceil(len / 2));
+      for (let i = 0; i < parts; i++) {
+        const at = t => {
+          const p = { x: e.a.x + (e.b.x - e.a.x) * t, y: e.a.y + (e.b.y - e.a.y) * t };
+          return { x: p.x, y: p.y, h: heightAt(p) };
+        };
+        boundary.push({ a: at(i / parts), b: at((i + 1) / parts) });
+      }
+    }
+    const meshArea = faces.reduce((sum, f) => sum + f.area, 0);
+    return {
+      kind: plan.kind, outline, faces, creases, boundary, apex, axis,
+      across: plan.across, along: plan.along, coverage: plan.coverage,
+      areaRatio: meshArea / Math.max(1e-6, Math.abs(polygonSignedArea(outline)))
+    };
+  }
+
   // Niveau de détail bâtiment selon la distance au joueur (mètres monde).
   function buildingLOD(distance) {
     if (distance < 300) return 2;
@@ -578,7 +828,7 @@
   }
 
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, buildingLOD };
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, buildingLOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);
