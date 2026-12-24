@@ -1,18 +1,18 @@
 # WORLD OVERDRIVE — architecture cible et stratégie de migration
 
-**Statut :** architecture cible, mise à jour le 24 décembre 2026 après livraison des lots adresse mondiale, streaming et choix du lieu simplifié  
+**Statut :** architecture cible et état livré, mise à jour le 24 décembre 2026 après fusion des PR #98 à #103  
 **Base technique auditée :** WORLD OVERDRIVE (anciennement PAU OVERDRIVE), branche `main`  
 **Principe :** faire évoluer le jeu existant sans interrompre la version Pau publiée ni imposer une réécriture immédiate.
 
 ## 1. Vision produit
 
-WORLD OVERDRIVE est destiné à devenir un jeu de conduite arcade multijoueur dont les territoires sont choisis par les joueurs.
+WORLD OVERDRIVE est un jeu de conduite arcade dont les territoires sont choisis par les joueurs ; le multijoueur reste une cible ultérieure, pas une fonction livrée.
 
 Chaque joueur doit pouvoir :
 - rechercher une ville, une commune, un quartier ou une adresse par son nom ;
 - sélectionner ou ajuster une zone sur une carte interactive ;
 - charger les données géographiques de cette zone à la demande via Internet ;
-- rejoindre une session multijoueur utilisant exactement le même territoire et la même version de carte.
+- à terme, rejoindre une session multijoueur utilisant exactement le même territoire et la même version de carte.
 
 Pau reste le territoire d'origine et par défaut. Le jeu s'appelle désormais **WORLD OVERDRIVE** (« Roule chez toi. Roule partout. ») ; le dépôt GitHub conserve pour l'instant son nom historique PAU-OVERDRIVE, décision séparée.
 
@@ -75,7 +75,7 @@ Parcours livré (décembre 2026), pensé mobile et minimal en taps :
 4. Le service contrôle la surface, la couverture et les limites techniques.
 5. Le jeu présente un aperçu et les informations de disponibilité avant génération.
 
-**État livré :** recherche Nominatim désambiguïsée, fond Leaflet/OpenStreetMap dans les options avancées, chargement initial Overpass en quatre secteurs avec serveurs de repli, puis streaming de tuiles de 1 km autour du joueur. Cela ne remplace pas encore un service cartographique de production ni un cache tuilé CDN.
+**État livré :** recherche Nominatim désambiguïsée (cinq résultats maximum), fond Leaflet/OpenStreetMap dans les options avancées, chargement initial Overpass en quatre secteurs avec serveurs de repli, bâtiments IGN BD TOPO en France avec repli OpenStreetMap, puis streaming de tuiles de 1 km autour du joueur. Cela ne remplace pas encore un service cartographique de production ni un cache tuilé CDN.
 
 Les deux parcours convergent vers le même objet de territoire. La recherche par nom n'est donc pas une voie technique distincte de la sélection manuelle.
 
@@ -116,7 +116,7 @@ Le pipeline de génération doit être côté service, pas dans la boucle de ren
 
 ### Tuiles et niveaux de détail
 
-La taille de tuile doit être déterminée par des mesures, et non figée dès maintenant. Des tailles initiales de 250 à 500 mètres peuvent servir d'hypothèse de prototype. La densité urbaine, la complexité des bâtiments et le débit réseau détermineront le choix final.
+Le prototype livré utilise des tuiles de **1 km**, anticipées selon la vitesse et la direction, avec une requête à la fois, des plafonds d'objets et une éviction des tuiles lointaines. Une future distribution serveur/CDN devra revalider cette taille par des mesures de densité, de complexité des bâtiments et de débit réseau ; elle n'est pas un contrat définitif.
 
 Chaque tuile doit porter au minimum :
 - son identifiant spatial et sa version ;
@@ -155,10 +155,10 @@ Le serveur ne doit pas transmettre toutes les données cartographiques à chaque
 
 ## 8. Stockage local et cache
 
-Le jeu utilise `localStorage` pour la progression et IndexedDB pour le cache cartographique. Depuis le lot de cache territorial, les cartes sont stockées sous une clé versionnée par identifiant de territoire et emprise géographique ; huit territoires récents sont conservés. Une carte Pau déjà mise en cache peut être restaurée si son fichier réseau est inaccessible. Le modèle cible doit encore distinguer :
+Le jeu utilise `localStorage` pour la progression et IndexedDB pour le cache cartographique. La base historique `pau-overdrive-cache`, en version 2, contient les magasins `maps`, `tiles` et `places` : huit territoires récents au maximum, tuiles streamées persistées 14 jours avec plafonds de 120 entrées, environ 40 Mo au total et 3 Mo par tuile, favoris et récents avec repli `localStorage`. Le service worker conserve l'application (`overdrive-app-v17` au 24 décembre 2026) et jusqu'à 80 réponses GET Overpass/IGN pendant 14 jours. Une carte Pau déjà mise en cache peut être restaurée si son fichier réseau est inaccessible. Le modèle cible doit encore distinguer :
 - sauvegarde locale de profil et préférences ;
 - progression synchronisée côté compte, si le joueur est connecté ;
-- cache de tuiles livré côté client : tuiles streamées persistées dans IndexedDB (expiration 14 jours, plafonds 120 tuiles / ~40 Mo), clé par emprise géographique ; favoris et récents persistés dans le même IndexedDB ;
+- cache de tuiles livré côté client : tuiles streamées persistées dans IndexedDB (expiration 14 jours, plafonds 120 tuiles / ~40 Mo), clé par emprise géographique — décaler la zone initiale peut donc changer l'alignement de grille et limiter le partage entre territoires voisins ; favoris et récents persistés dans le même IndexedDB ;
 - cache HTTP avec durée de validité et contrôle d'intégrité.
 
 Le mode de fonctionnement visé est **connecté pour rechercher et télécharger les cartes**. Le cache permet de ne pas re-télécharger inutilement les tuiles déjà obtenues. Il ne faut pas promettre un mode hors ligne complet tant que les règles de cache, les sessions et les droits des fournisseurs n'ont pas été conçus et testés.
@@ -169,9 +169,9 @@ Le mode de fonctionnement visé est **connecté pour rechercher et télécharger
 |---|---|---|
 | Application PC | Electron 45 | Shell Windows x64 portable ajouté ; à tester avant distribution |
 | Rendu 3D | Three.js / WebGL | Évaluation nécessaire ; le moteur actuel est Canvas 2D |
-| Carte de sélection | MapLibre GL JS | Candidat pour recherche visuelle et sélection |
-| Données routières | OpenStreetMap | Source possible, sous réserve de licence et d'infrastructure |
-| Géocodage | Fournisseur interchangeable | Ne pas dépendre du Nominatim public en production |
+| Carte de sélection | Leaflet + tuiles OpenStreetMap livrés dans les options avancées ; MapLibre GL JS candidat | Réévaluer seulement si l'aperçu doit devenir un vrai éditeur cartographique |
+| Données routières | OpenStreetMap via fichiers locaux et Overpass | Livré ; infrastructure de production et conditions d'usage à traiter avant diffusion commerciale |
+| Géocodage | Nominatim public livré pour la recherche et le pays | Fournisseur interchangeable à prévoir ; ne pas dépendre du Nominatim public en production |
 | Backend | Node.js / TypeScript | Candidat cohérent avec le code existant |
 | Données spatiales | PostgreSQL + PostGIS | Candidat pour emprises, recherche spatiale et catalogue |
 | Temps réel | WebSocket | Candidat pour sessions initiales |
@@ -181,7 +181,7 @@ Ces choix ne sont pas des dépendances installées ni des services déjà déplo
 
 ## 10. Données géographiques, licences et exploitation
 
-OpenStreetMap est sous ODbL. L'utilisation doit afficher une attribution visible et respecter les obligations applicables aux bases dérivées ou redistribuées. Le traitement juridique exact dépendra de la façon dont les données sont transformées et fournies avec le jeu.
+OpenStreetMap est sous ODbL 1.0 : attribution © OpenStreetMap contributors affichée dans le HUD et sur l'aperçu Leaflet, obligations applicables aux bases dérivées ou redistribuées à respecter. En France, les bâtiments IGN BD TOPO proviennent du WFS Géoplateforme sous Licence Ouverte Etalab 2.0, avec attribution © IGN / © IGN BD TOPO quand la couche est active et repli OpenStreetMap en cas d'échec. Nominatim sert à la recherche et au pays, Open-Meteo à la météo optionnelle et au fuseau horaire, Enedis Open Data au seul réseau HTA de Pau. Le traitement juridique exact dépendra de la façon dont les données sont transformées et fournies avec le jeu ; aucun fichier `LICENSE` racine ne précise encore la licence du code.
 
 Les serveurs publics de tuiles et de géocodage communautaires ne constituent pas une API de production gratuite et illimitée. Le projet devra choisir un fournisseur dont les conditions autorisent l'usage commercial, ou héberger les données nécessaires.
 
@@ -200,7 +200,10 @@ Les couches relief, bâtiments, végétation, orthophotographies et points d'int
 
 ## 12. Plan de migration incrémental
 
-### Lot 1 — Fondation documentaire (présente PR)
+### Lot 1 — Fondation documentaire
+
+**Statut : implémenté et fusionné.**
+
 - Documenter l'architecture cible et les contrats conceptuels.
 - Inventorier les composants actuels réutilisables et les dépendances à Pau.
 - Ne modifier aucun comportement du jeu.
@@ -218,11 +221,19 @@ Les couches relief, bâtiments, végétation, orthophotographies et points d'int
 
 ### Lot 3 — Sélection et chargement d'une zone
 
-**Statut : implémenté et fusionné** (adresse mondiale, désambiguïsation, zone en km, antiméridien, fuseau horaire, favoris/récents, parcours simplifié en un tap). Reste à terme : un service cartographique de production plutôt que les services publics.
+**Statut : implémenté et fusionné** — PR #99 (adresse mondiale, désambiguïsation, zone en km, antiméridien, fuseau horaire, favoris/récents, tuiles persistées) et PR #100 (parcours simplifié, nom WORLD OVERDRIVE). Reste à terme : un service cartographique de production plutôt que les services publics.
 
 ### Lot 4 — Tuilage et performances
 
-**Statut : streaming client implémenté et fusionné** (tuiles de 1 km anticipées selon la direction, fusion incrémentale, éviction lointaine, persistance IndexedDB). Restent à terme : tuiles versionnées côté serveur/CDN et mesures systématiques de latence/volume.
+**Statut : streaming client implémenté et fusionné** — PR #98 (tuiles de 1 km anticipées selon la direction, fusion incrémentale, éviction lointaine, noms de rues et sens de circulation) et PR #99 (persistance IndexedDB des tuiles). Restent à terme : tuiles versionnées côté serveur/CDN, grille mondiale fixe pour partager le cache entre territoires voisins, et mesures systématiques de latence/volume.
+
+### Lot 4 bis — Bâtiments cartoon et données mesurées France
+
+**Statut : implémenté et fusionné** — PR #101 (bâtiments cartoon/manga, toits en pente par défaut en France, géométrie globale simplifiée en 1 à 3 volumes) et PR #102 (bâtiments mesurés IGN BD TOPO en France, fusion avec les commerces/noms OpenStreetMap, repli automatique, streaming IGN par tuile). La provenance measured/mapped/estimated/generated est portée par attribut. Restent à terme : terrain/relief, hauteurs estimées hors France, réglage pour désactiver les détails générés et validation des quotas d'un service de production.
+
+### Lot 4 ter — Conduite arcade deux pouces
+
+**Statut : implémenté, testé sur iPhone et fusionné** — PR #103 : vraie dérive à vecteur vitesse distinct du cap, dérive assistée tactile (direction au-delà de 78 % pendant 0,18 s à environ 50 km/h sur sec, 70 % et environ 43 km/h sous la pluie), boost autonome et verrouillable par double-appui de moins de 380 ms en haut du joystick gaz. La physique pure vit dans `driveStep` (`js/world.js`) et est couverte par `scripts/test-world.mjs`, à lancer localement tant que l'étape n'est pas dans la CI distante.
 
 ### Lot 5 — Prototype graphique PC
 - Évaluer Three.js par rapport au rendu Canvas existant.
@@ -241,7 +252,7 @@ Les couches relief, bâtiments, végétation, orthophotographies et points d'int
 
 ## 13. Critères d'acceptation du prototype géographique
 
-Le prototype sera considéré concluant lorsque :
+État au 24 décembre 2026 : les critères 1 à 10 sont couverts par le prototype client livré et testé sur iPhone pour les parcours principaux, sans que cela vaille validation d'une infrastructure de production. Le prototype était considéré concluant lorsque :
 1. Une ville peut être trouvée par recherche textuelle.
 2. La même zone peut être sélectionnée manuellement sur la carte.
 3. Le joueur peut ajuster le périmètre et visualiser sa surface.
@@ -278,14 +289,15 @@ Principes retenus :
 - abstraire les commandes tactiles, clavier/souris et manette ;
 - prévoir un backend multijoueur distinct : GitHub Pages et le serveur local de l'EXE ne sont pas des serveurs de sessions.
 
-### État vérifié au 21 décembre 2026
+### État vérifié au 24 décembre 2026
 
-- Web GitHub Pages : publié.
+- Web GitHub Pages : publié, nom et URL historiques PAU-OVERDRIVE conservés.
 - Serveur statique tiers : architecture compatible, validation sur hébergement externe à faire.
-- Windows x64 portable : build CI réussi ; artefact de test, non signé et non testé sur PC utilisateur.
-- macOS : non construit/non testé.
-- Téléphone/tablette : cible responsive à auditer et tester sur appareils réels.
-- PWA / applications mobiles natives : non implémentées.
+- Windows x64 portable : build CI réussi ; artefact de test `OVERDRIVE-Windows-x64`, non signé et non testé sur PC utilisateur. Le nom de l'artefact n'a pas suivi le renommage du produit en WORLD OVERDRIVE.
+- macOS : configuration présente, non construit/non testé sur Mac.
+- Téléphone : parcours adresse, bâtiments IGN, toits cartoon et conduite deux pouces testés sur iPhone ; tablette et autres navigateurs mobiles non validés de façon systématique.
+- PWA installable / applications mobiles natives : non implémentées, malgré le service worker de cache.
+- CI distante : `scripts/validate-game.mjs` seulement ; `scripts/test-world.mjs` est à lancer localement ou à ajouter manuellement au workflow, l'App GitHub utilisée n'ayant pas la permission `workflows`.
 - Multijoueur : architecture cible documentée, aucun serveur actif.
 
 ### Entretien du dépôt et assets

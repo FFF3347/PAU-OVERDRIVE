@@ -8,7 +8,7 @@
 
 ### Supports d'exécution
 
-- **Téléphone et tablette :** navigateur mobile en priorité, interface tactile pensée mobile d'abord (choix du lieu en un tap), testée sur iPhone. Une PWA installable est une évolution possible. Un wrapper natif (par exemple Capacitor) sera évalué si les limites du navigateur le justifient.
+- **Téléphone et tablette :** navigateur mobile en priorité, interface tactile pensée mobile d'abord — Pau et favoris en un tap, adresse en environ quatre taps plus la saisie, conduite à deux pouces avec dérive assistée et boost verrouillé au double-appui — testée sur iPhone. Une PWA installable reste une évolution possible, non livrée. Un wrapper natif (par exemple Capacitor) sera évalué si les limites du navigateur le justifient.
 - **PC :** navigateur web et application desktop autonome.
 - **Mac :** navigateur web dès maintenant ; application desktop Electron à construire et tester sur macOS.
 - **Manette :** cible de confort commune aux versions desktop, sans remplacer tactile et clavier/souris.
@@ -19,9 +19,9 @@
 |---|---|---|
 | GitHub Pages | Version web statique publique, mise à jour par push sur la branche publiée | Actif |
 | Serveur statique autonome | Copie du site servie depuis n'importe quel hébergeur HTTP compatible | Compatible, à tester sur hébergement tiers |
-| EXE portable Windows | Shell Electron, serveur local loopback, fichier portable x64 | Prototype généré et build CI réussi |
-| macOS desktop | Application Electron (.dmg/.zip) | Prévu, non testé |
-| Mobile installable | PWA puis éventuellement paquet natif iOS/Android | À concevoir |
+| EXE portable Windows | Shell Electron, serveur local loopback, fichier portable x64 | Prototype généré et build CI réussi ; artefact GitHub Actions encore nommé `OVERDRIVE-Windows-x64`, non signé, non testé sur poste utilisateur |
+| macOS desktop | Application Electron (.dmg/.zip) | Configuration présente, non construite ni testée sur Mac |
+| Mobile installable | PWA puis éventuellement paquet natif iOS/Android | Non implémentée : service worker de cache présent, mais pas de manifeste PWA ni d'icônes d'installation |
 
 Ces deux axes ne doivent pas être confondus : GitHub Pages n'est pas un format d'application, et un EXE portable n'est pas un serveur de jeu.
 
@@ -52,14 +52,14 @@ GitHub Pages héberge les fichiers du client. Il ne fournit pas à lui seul un s
 
 Electron est un conteneur desktop autour du même client web. Le prototype Windows utilise un serveur HTTP local lié à `127.0.0.1`, une fenêtre isolée et un accès Node désactivé dans le renderer.
 
-- Windows : build portable x64 déjà produit par GitHub Actions ; non signé et non encore testé sur un poste utilisateur.
+- Windows : build portable x64 déjà produit par GitHub Actions ; produit et fichier Electron nommés WORLD OVERDRIVE, mais artefact Actions encore nommé `OVERDRIVE-Windows-x64` ; non signé et non encore testé sur un poste utilisateur.
 - macOS : prévoir build Apple Silicon et Intel si la demande le justifie ; produire .dmg et/ou .zip ; tester sur macOS réel et traiter signature/notarisation avant distribution publique.
 - Les builds desktop ne doivent pas embarquer de secrets ou dépendre d'un chemin absolu local.
 - Les assets JSON volumineux sont compactés dans l'étape de préparation desktop, sans modifier les sources suivies dans Git.
 
 ## 5. Mobile
 
-Priorité : rendre la version web réellement confortable sur téléphone et tablette avant de créer des applications natives.
+Priorité : rendre la version web réellement confortable sur téléphone et tablette avant de créer des applications natives. Le parcours principal est validé sur iPhone au 24 décembre 2026 ; Android, tablette et navigateurs mobiles variés restent à valider systématiquement.
 
 Étapes :
 1. audit responsive portrait/paysage et tailles d'écran ;
@@ -69,7 +69,7 @@ Priorité : rendre la version web réellement confortable sur téléphone et tab
 5. manifest PWA, icônes et stratégie de cache si les tests le justifient ;
 6. wrapper natif uniquement si besoin d'intégration système ou de distribution via stores.
 
-Le moteur actuel Canvas 2D est potentiellement réutilisable sur ces supports, mais la compatibilité ne doit être déclarée qu'après tests sur appareils réels.
+Le moteur actuel Canvas 2D est réutilisable sur ces supports ; la compatibilité iPhone est constatée pour les parcours testés, sans l'étendre sans preuve à tous les téléphones, tablettes et navigateurs.
 
 ## 6. Multijoueur : service distinct
 
@@ -85,7 +85,7 @@ Les clients web, Windows, Mac et mobile devront utiliser le même protocole. Git
 ## 7. Ordre de réalisation
 
 1. Stabiliser le socle web et documenter les contrats d'entrée/sortie.
-2. Corriger et tester l'interface tactile sur téléphone et tablette.
+2. Continuer à tester l'interface tactile, d'abord iPhone validé, puis Android et tablette.
 3. Valider le serveur statique autonome hors GitHub Pages.
 4. Faire tester le prototype Windows portable.
 5. Ajouter le build macOS après retour utilisateur et vérification sur Mac.
@@ -93,3 +93,12 @@ Les clients web, Windows, Mac et mobile devront utiliser le même protocole. Git
 7. Backend multijoueur commun à tous les clients.
 
 Aucun coût d'hébergement, abonnement, compte développeur Apple/Google ou frais de publication ne doit être engagé sans décision explicite.
+
+
+## État vérifié au 24 décembre 2026
+
+- Web GitHub Pages actif sous le nom et l'URL historiques PAU-OVERDRIVE ; produit nommé WORLD OVERDRIVE.
+- iPhone : adresse mondiale, favoris/récents, streaming, bâtiments cartoon, bâtiments mesurés IGN en France, vraie dérive à deux pouces et boost verrouillé testés.
+- Windows : prototype portable généré par GitHub Actions, artefact temporaire `OVERDRIVE-Windows-x64` conservé 14 jours, non signé et non testé sur poste utilisateur.
+- macOS, PWA installable et paquets natifs : non livrés.
+- CI distante : `scripts/validate-game.mjs` seulement. `scripts/test-world.mjs` couvre les helpers monde, bâtiments, IGN et conduite, mais son étape n'est pas poussée dans le workflow distant faute de permission `workflows` pour l'App GitHub utilisée ; lancement local ou ajout manuel dans GitHub.
