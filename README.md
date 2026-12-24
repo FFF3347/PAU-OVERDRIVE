@@ -28,13 +28,13 @@ Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dé
 
 - Jeu 2,5D Canvas : conduite libre et mode Aventure Dino.
 - Pau reste le territoire de référence, défini par `data/territories/pau.json`.
-- Sélection d'un territoire : recherche par nom, fond cartographique, zone déplaçable et ajustable.
+- Sélection d'un territoire : recherche d'adresse mondiale avec résultats multiples à désambiguïser (pays, code postal), adresses récentes et favorites, zone initiale définie en kilomètres (2 à 6 km, ajustable sur la carte), départ sur la route la plus proche de l'adresse, fuseau horaire et horloge locale détectés automatiquement.
 - Import OSM à la demande en quatre secteurs, avec endpoints de repli, déduplication et cache local des territoires.
 - Shell Electron Windows portable avec serveur HTTP local limité à loopback et configuration de fenêtre sécurisée.
 - Validation statique JavaScript, manifestes territoriaux et configuration desktop dans GitHub Actions.
 - Panneaux et noms de rues : rue courante dans le HUD, panneaux aux intersections proches, étiquettes sur les grands axes et la minimap.
 - Sens de circulation local : côté de conduite selon le pays du territoire (recherche d'adresse ou géocodage inverse), sens uniques OSM (`oneway`, ronds-points, autoroutes) respectés par le trafic et les itinéraires de poursuite.
-- Streaming de tuiles : la carte OSM se charge progressivement par tuiles de 1 km autour du joueur, en anticipant la direction de déplacement, pour rouler au-delà de la zone initiale sans bord apparent.
+- Streaming de tuiles : la carte OSM se charge progressivement par tuiles de 1 km autour du joueur, en anticipant la direction de déplacement, pour rouler au-delà de la zone initiale sans bord apparent. Les tuiles téléchargées sont persistées dans IndexedDB (14 jours, plafonds de nombre et de volume) et réutilisées au rechargement.
 
 Le prototype géographique dépend encore de services publics OSM/Overpass/Nominatim et de services externes. Ils ne constituent pas une infrastructure garantie ni une API commerciale gratuite et illimitée. La version desktop actuelle reste connectée pour les fonctions cartographiques.
 
@@ -109,4 +109,4 @@ OVERDRIVE installe un Service Worker sur HTTPS (GitHub Pages) ou localhost. Il c
 
 ### Streaming de tuiles et limites connues
 
-Sur les cartes OSM (Pau et territoires choisis par adresse), les tuiles de 1 km autour du joueur sont téléchargées via Overpass au fil de la conduite, une à la fois, puis fusionnées dans la carte (déduplication des segments et bâtiments, origine géographique stable au centre du territoire). Garde-fous : plafond d'objets par tuile (les bâtiments sont différés dans les zones très denses), éviction des tuiles lointaines au-delà de 70 000 segments ou 45 000 bâtiments, pause entre requêtes et repli sur trois serveurs Overpass. Les tuiles streamées ne sont pas persistées dans IndexedDB ; le cache du service worker (14 jours) accélère les rechargements. Limites : la première traversée d'une zone dépend du réseau et de la disponibilité d'Overpass, le décor IGN/Enedis reste propre au territoire initial, et les missions continuent de cibler le réseau déjà chargé.
+Sur les cartes OSM (Pau et territoires choisis par adresse), les tuiles de 1 km autour du joueur sont téléchargées via Overpass au fil de la conduite, une à la fois, puis fusionnées dans la carte (déduplication des segments et bâtiments, origine géographique stable au centre du territoire). Garde-fous : plafond d'objets par tuile (les bâtiments sont différés dans les zones très denses), éviction des tuiles lointaines au-delà de 70 000 segments ou 45 000 bâtiments, pause entre requêtes et repli sur trois serveurs Overpass. Les tuiles streamées sont persistées dans IndexedDB avec expiration à 14 jours et plafonds (120 tuiles, environ 40 Mo, 3 Mo par tuile maximum) ; le cache du service worker accélère aussi les rechargements. Les zones traversant l'antiméridien sont découpées pour Overpass et projetées sans discontinuité. Limites : la première traversée d'une zone dépend du réseau et de la disponibilité d'Overpass, le décor IGN/Enedis reste propre au territoire initial, et les missions continuent de cibler le réseau déjà chargé.

@@ -62,4 +62,54 @@ assert.deepEqual(World.tilesIntersecting({ minX: -10, minY: -10, maxX: 10, maxY:
 const evict = World.evictionCandidates(['0,0', '5,0', '-6,2'], { x: 500, y: 500 }, 3400);
 assert.deepEqual(evict.map(t => t.key), ['-6,2', '5,0']);
 
-console.log('OK world helpers: street labels, driving side, oneway, tiles');
+// Zone en kilomètres : même taille à Pau, à l'équateur et près des pôles
+for (const lat of [0, 43.33, 70, -33.86]) {
+  const size = World.boundsSizeKm(World.boundsAroundKm(lat, 10, 3, 3));
+  assert.ok(Math.abs(size.widthKm - 3) < .05, 'largeur 3 km à lat ' + lat);
+  assert.ok(Math.abs(size.heightKm - 3) < .05, 'hauteur 3 km à lat ' + lat);
+}
+
+// Antiméridien : emprise déroulée, découpage Overpass normalisé
+const fiji = World.boundsAroundKm(-17.77, 179.99, 6, 6);
+assert.ok(World.crossesAntimeridian(fiji));
+const boxes = World.splitBoundsForOverpass(fiji);
+assert.equal(boxes.length, 2);
+for (const b of boxes) assert.ok(b[1] >= -180 && b[3] <= 180 && b[1] < b[3]);
+assert.equal(World.splitBoundsForOverpass(World.boundsAroundKm(43.33, -.327, 3)).length, 1);
+assert.ok(Math.abs(World.lonDelta(-179.99, 179.99) - .02) < 1e-9);
+assert.equal(World.normalizeLon(190), -170);
+
+// Résultats Nominatim, récents et favoris
+const london = World.parsePlaceResult({ lat: '51.5034', lon: '-0.1276', display_name: '10 Downing Street, London, SW1A 2AA, United Kingdom', type: 'house', address: { postcode: 'SW1A 2AA', city: 'London', country: 'United Kingdom', country_code: 'gb' } });
+assert.equal(london.countryCode, 'GB');
+assert.equal(london.detail, 'SW1A 2AA · London · United Kingdom');
+assert.equal(World.parsePlaceResult({ lat: 'x', lon: '0' }), null);
+let recents = World.upsertRecentPlace([], london);
+recents = World.upsertRecentPlace(recents, { ...london, label: 'autre libellé' });
+assert.equal(recents.length, 1, 'pas de doublon récent');
+let favorites = World.toggleFavoritePlace([], london);
+assert.equal(favorites.length, 1);
+favorites = World.toggleFavoritePlace(favorites, london);
+assert.equal(favorites.length, 0);
+
+// Fuseau approximatif par longitude (convention Etc/GMT inversée)
+assert.equal(World.approxTimezoneForLon(-0.327), 'Etc/GMT');
+assert.equal(World.approxTimezoneForLon(139.7), 'Etc/GMT-9'); // Tokyo
+assert.equal(World.approxTimezoneForLon(-74), 'Etc/GMT+5');   // New York
+
+// Cache tuiles : clé stable, élagage TTL + plafonds
+assert.equal(World.tileCacheKey([43.3, -0.33, 43.31, -0.32]), 'tile:43.30000,-0.33000,43.31000,-0.32000');
+const now = 100 * 24 * 3600 * 1000;
+const prune = World.pruneTileEntries([
+  { key: 'fresh', cachedAt: now - 1000, bytes: 100 },
+  { key: 'expired', cachedAt: now - 15 * 24 * 3600 * 1000, bytes: 100 },
+  { key: 'old', cachedAt: now - 5000, bytes: 100 }
+], { now, maxEntries: 2 });
+assert.deepEqual(prune.sort(), ['expired', 'old'].filter(k => prune.includes(k)).sort());
+assert.ok(prune.includes('expired'));
+const pruneBytes = World.pruneTileEntries([
+  { key: 'a', cachedAt: now, bytes: 30 }, { key: 'b', cachedAt: now - 1, bytes: 30 }
+], { now, maxBytes: 40 });
+assert.deepEqual(pruneBytes, ['b']);
+
+console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache');

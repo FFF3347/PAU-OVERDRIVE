@@ -1,23 +1,30 @@
 'use strict';
 const $=id=>document.getElementById(id), cv=$('view'), ctx=cv.getContext('2d'), mini=$('mini'), mx=mini.getContext('2d');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y), TAU=Math.PI*2, lerp=(a,b,t)=>a+(b-a)*t, angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[]};
-let territoryConfig=null;let pendingCountryCode='';
+const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[],normalizeLon:v=>v,lonDelta:(a,b)=>a-b,boundsAroundKm:(lat,lon)=>[lat-.015,lon-.02,lat+.015,lon+.02],boundsSizeKm:()=>({widthKm:3,heightKm:3}),crossesAntimeridian:()=>false,splitBoundsForOverpass:b=>[b],parsePlaceResult:()=>null,placeKey:()=>'',upsertRecentPlace:(l,x)=>[x],toggleFavoritePlace:(l,x)=>[x],approxTimezoneForLon:()=>'Etc/GMT',tileCacheKey:b=>'tile:'+b.join(','),pruneTileEntries:()=>[]};
+let territoryConfig=null;let pendingCountryCode='';let pendingPlace=null;let territoryLocalHour=null,clockTerritoryId='';
 function territoryBounds(){const b=territoryConfig?.bounds;if(!b||![b.south,b.west,b.north,b.east].every(Number.isFinite)||b.south>=b.north||b.west>=b.east)throw Error('Manifeste territorial invalide : emprise absente ou incorrecte');return[b.south,b.west,b.north,b.east]}
 async function loadTerritoryConfig(){const response=await fetch('./data/territories/pau.json',{cache:'no-store',headers:{Accept:'application/json'}});if(!response.ok)throw Error('Manifeste territorial indisponible (HTTP '+response.status+')');const config=await response.json();if(config.schemaVersion!==1||!config.id||!config.displayName||!config.center||!Number.isFinite(config.center.latitude)||!Number.isFinite(config.center.longitude)||!config.spawn||!Number.isFinite(config.spawn.latitude)||!Number.isFinite(config.spawn.longitude)||!config.data?.roads||!config.data?.buildings)throw Error('Manifeste territorial incomplet');territoryConfig=config;territoryBounds();const lat=$('lat'),lon=$('lon'),load=$('load');if(lat)lat.value=String(config.center.latitude);if(lon)lon.value=String(config.center.longitude);if(load)load.textContent='Charger '+config.displayName;document.title=config.displayName+' — OVERDRIVE';const label=$('citylabel');if(label)label.textContent=config.displayName.toLocaleUpperCase('fr-FR');return config}let seed=71;function rand(){seed=(Math.imul(seed,1664525)+1013904223)|0;return (seed>>>0)/4294967296}function pick(a){return a[Math.floor(rand()*a.length)]}
 const HAS_LOCAL_TERRITORY=true;
 const cars=[{name:'CLUB 90',color:'#f5c769',max:44,acc:15,turn:2.5,price:0},{name:'VOLT S',color:'#78ebce',max:53,acc:22,turn:2.65,price:450},{name:'RALLY X',color:'#ff795a',max:61,acc:25,turn:2.9,price:1000},{name:'NIGHT GT',color:'#b8a8ff',max:72,acc:31,turn:2.8,price:1800},{name:'POLICE GT',color:'#f0f3f5',max:62,acc:25,turn:2.75,price:2200,kind:'police'},{name:'POMPIERS 4x4',color:'#e84b3c',max:48,acc:19,turn:2.35,price:2600,kind:'fire'}];
 let save={cash:0,car:0,unlocked:[0],best:0,completed:0,km:0,sound:true,weather:'auto',camera:'oblique'};try{Object.assign(save,JSON.parse(localStorage.getItem('pau-overdrive-v1')||'{}'));}catch{}if(!Array.isArray(save.unlocked)||!cars[save.car]){save.unlocked=[0];save.car=0}function persist(){try{localStorage.setItem('pau-overdrive-v1',JSON.stringify(save))}catch{}}
-function openMapDB(){return new Promise((resolve,reject)=>{if(!('indexedDB'in window)){reject(Error('IndexedDB indisponible'));return}let q=indexedDB.open('pau-overdrive-cache',1);q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains('maps'))q.result.createObjectStore('maps')};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})}
+function openMapDB(){return new Promise((resolve,reject)=>{if(!('indexedDB'in window)){reject(Error('IndexedDB indisponible'));return}let q=indexedDB.open('pau-overdrive-cache',2);q.onupgradeneeded=()=>{for(const store of ['maps','tiles','places'])if(!q.result.objectStoreNames.contains(store))q.result.createObjectStore(store)};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})}
 function mapCacheKey(v){const id=String(v?.territoryId||'custom').replace(/[^a-z0-9_-]/gi,'_'),box=Array.isArray(v?.bbox)?v.bbox:[];return 'v2:'+id+':'+box.map(n=>Number(n).toFixed(5)).join(',')}
 async function cacheMap(v){let db=await openMapDB();try{v={...v,cachedAt:Date.now()};await new Promise((resolve,reject)=>{let tx=db.transaction('maps','readwrite'),store=tx.objectStore('maps');store.put(v,mapCacheKey(v));store.put(v,'current');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});const snapshot=await new Promise((resolve,reject)=>{let tx=db.transaction('maps','readonly'),store=tx.objectStore('maps'),keys=store.getAllKeys(),values=store.getAll();tx.oncomplete=()=>resolve({keys:keys.result||[],values:values.result||[]});tx.onerror=()=>reject(tx.error)});const entries=snapshot.keys.map((key,i)=>({key,value:snapshot.values[i]})).filter(x=>x.key!=='current').sort((a,b)=>(b.value?.cachedAt||0)-(a.value?.cachedAt||0));if(entries.length>8){await new Promise((resolve,reject)=>{let tx=db.transaction('maps','readwrite'),store=tx.objectStore('maps');entries.slice(8).forEach(x=>store.delete(x.key));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}}finally{db.close()}}
 async function restoreMapCache(key){let db=await openMapDB();try{return await new Promise((resolve,reject)=>{let tx=db.transaction('maps','readonly'),store=tx.objectStore('maps'),q=store.get(key);q.onsuccess=()=>{if(q.result){resolve(q.result);return}let legacy=store.get('current');legacy.onsuccess=()=>resolve(legacy.result&&mapCacheKey(legacy.result)===key?legacy.result:null);legacy.onerror=()=>reject(legacy.error)};q.onerror=()=>reject(q.error)})}finally{db.close()}}
-async function clearMapCache(){try{let db=await openMapDB();try{await new Promise((resolve,reject)=>{let tx=db.transaction('maps','readwrite');tx.objectStore('maps').clear();tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}finally{db.close()}}catch{}}
+async function clearMapCache(){try{let db=await openMapDB();try{await new Promise((resolve,reject)=>{let tx=db.transaction(['maps','tiles'],'readwrite');tx.objectStore('maps').clear();tx.objectStore('tiles').clear();tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}finally{db.close()}}catch{}}
+// Lieux récents/favoris persistés dans IndexedDB (repli localStorage).
+async function loadPlaces(){try{let db=await openMapDB();try{return await new Promise((resolve,reject)=>{let tx=db.transaction('places','readonly'),store=tx.objectStore('places'),r=store.get('recent'),f=store.get('favorites');tx.oncomplete=()=>resolve({recent:Array.isArray(r.result)?r.result:[],favorites:Array.isArray(f.result)?f.result:[]});tx.onerror=()=>reject(tx.error)})}finally{db.close()}}catch{try{return{recent:JSON.parse(localStorage.getItem('overdrive-recent-places')||'[]'),favorites:JSON.parse(localStorage.getItem('overdrive-favorite-places')||'[]')}}catch{return{recent:[],favorites:[]}}}}
+async function savePlaces(places){try{let db=await openMapDB();try{await new Promise((resolve,reject)=>{let tx=db.transaction('places','readwrite'),store=tx.objectStore('places');store.put(places.recent,'recent');store.put(places.favorites,'favorites');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}finally{db.close()}}catch{try{localStorage.setItem('overdrive-recent-places',JSON.stringify(places.recent));localStorage.setItem('overdrive-favorite-places',JSON.stringify(places.favorites))}catch{}}}
+// Tuiles streamées persistées : expiration 14 jours, plafonds entrées/octets.
+const TILE_CACHE_TTL=14*24*60*60*1000,TILE_CACHE_MAX_ENTRIES=120,TILE_CACHE_MAX_BYTES=40*1024*1024,TILE_CACHE_MAX_TILE_BYTES=3*1024*1024;
+async function restoreStreamTile(geoBounds){try{let db=await openMapDB();try{const key=World.tileCacheKey(geoBounds);const entry=await new Promise((resolve,reject)=>{let tx=db.transaction('tiles','readonly'),q=tx.objectStore('tiles').get(key);q.onsuccess=()=>resolve(q.result||null);q.onerror=()=>reject(q.error)});if(entry&&Date.now()-(entry.cachedAt||0)<=TILE_CACHE_TTL&&Array.isArray(entry.elements))return entry;return null}finally{db.close()}}catch{return null}}
+async function persistStreamTile(geoBounds,elements){try{const bytes=JSON.stringify(elements).length;if(bytes>TILE_CACHE_MAX_TILE_BYTES)return;let db=await openMapDB();try{const key=World.tileCacheKey(geoBounds);await new Promise((resolve,reject)=>{let tx=db.transaction('tiles','readwrite');tx.objectStore('tiles').put({key,geoBounds,elements,bytes,cachedAt:Date.now()},key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});const entries=await new Promise((resolve,reject)=>{let tx=db.transaction('tiles','readonly'),store=tx.objectStore('tiles'),keys=store.getAllKeys(),values=store.getAll();tx.oncomplete=()=>resolve((keys.result||[]).map((k,i)=>({key:k,cachedAt:values.result[i]?.cachedAt||0,bytes:values.result[i]?.bytes||0})));tx.onerror=()=>reject(tx.error)});const remove=World.pruneTileEntries(entries,{ttlMs:TILE_CACHE_TTL,maxEntries:TILE_CACHE_MAX_ENTRIES,maxBytes:TILE_CACHE_MAX_BYTES});if(remove.length)await new Promise((resolve,reject)=>{let tx=db.transaction('tiles','readwrite'),store=tx.objectStore('tiles');remove.forEach(k=>store.delete(k));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}finally{db.close()}}catch{}}
 async function clearPersistentCache(){await clearMapCache();try{navigator.serviceWorker?.controller?.postMessage({type:'CLEAR_DATA_CACHE'})}catch{}notify('Cache des cartes et données vidé');}
 let ended=false;let map,player,traffic=[],police=[],keys={},touchSteer=0,touchThrottle=0,pauRoadData=null,buildingsLoading=false,buildingsLoaded=false,mode='free',mission=null,running=false,heat=0,heatTimer=0,elapsed=0,weather='dry',clock=18.5,cam={x:0,y:0,zoom:1,rot:0},W=0,H=0,dpr=1,toastTime=0,loadedMap=null,worldCache=null,muted=false,startPoint=null,fallbackDinos=[];let baseDpr=1,adaptiveScale=1,fpsValue=0,fpsFrames=0,fpsWindowStart=0,adaptiveTimer=0;
 let realWeather={icon:'🌤️',label:'Météo réelle',temp:null,rain:false,updated:0};
 function weatherPresentation(code,isDay=true,precip=0,rain=0,showers=0,snowfall=0){const wet=Math.max(precip||0,rain||0,showers||0)>.05;let view;if(code===95||code===96||code===99)view=['⛈️','Orage'];else if(code===71||code===73||code===75||code===77||code===85||code===86||code===56||code===57||code===66||code===67||snowfall>.05)view=['🌨️','Neige'];else if(code===51||code===53||code===55)view=['🌦️','Bruine'];else if(code===61||code===63||code===65)view=['🌧️','Pluie'];else if(code===80||code===81||code===82)view=['🌧️','Averses'];else if(wet)view=['🌧️','Précipitations'];else if(code===45||code===48)view=['🌫️','Brouillard'];else if(code===0)view=isDay?['☀️','Ciel dégagé']:['🌙','Ciel dégagé'];else if(code===1)view=isDay?['🌤️','Peu nuageux']:['🌙','Peu nuageux'];else if(code===2)view=isDay?['⛅','Partiellement nuageux']:['🌙☁️','Partiellement nuageux'];else if(code===3)view=['☁️','Couvert'];else view=['🌡️','Conditions variables'];return view}
-async function refreshRealWeather(){try{const center=territoryConfig?.center;if(!center)throw Error('Centre territorial indisponible');const url='https://api.open-meteo.com/v1/forecast?latitude='+encodeURIComponent(center.latitude)+'&longitude='+encodeURIComponent(center.longitude)+'&current=temperature_2m,precipitation,rain,showers,snowfall,weather_code,cloud_cover,wind_speed_10m,is_day&timezone='+encodeURIComponent(territoryConfig.timezone||'Europe/Paris');const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json(),c=data.current,view=weatherPresentation(c.weather_code,!!c.is_day,c.precipitation,c.rain,c.showers,c.snowfall),wet=Math.max(c.precipitation||0,c.rain||0,c.showers||0)>.05,code=c.weather_code;realWeather={icon:view[0],label:view[1],temp:Math.round(c.temperature_2m),rain:wet||[51,53,55,61,63,65,80,81,82,95,96,99].includes(code),updated:Date.now()};if(save.weather==='real')weather=realWeather.rain?'rain':'dry';return true}catch(e){realWeather={...realWeather,icon:'⚠️',label:'Météo indisponible'};return false}}
+async function refreshRealWeather(){try{const center=territoryConfig?.center;if(!center)throw Error('Centre territorial indisponible');const url='https://api.open-meteo.com/v1/forecast?latitude='+encodeURIComponent(center.latitude)+'&longitude='+encodeURIComponent(center.longitude)+'&current=temperature_2m,precipitation,rain,showers,snowfall,weather_code,cloud_cover,wind_speed_10m,is_day&timezone=auto';const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json(),c=data.current;if(data.timezone&&territoryConfig)territoryConfig.timezone=data.timezone;const localTime=String(c.time||'').match(/T(\d{2}):(\d{2})/);if(localTime){territoryLocalHour=Number(localTime[1])+Number(localTime[2])/60;if(clockTerritoryId!==territoryConfig?.id){clockTerritoryId=territoryConfig?.id||'';clock=territoryLocalHour}}const view=weatherPresentation(c.weather_code,!!c.is_day,c.precipitation,c.rain,c.showers,c.snowfall),wet=Math.max(c.precipitation||0,c.rain||0,c.showers||0)>.05,code=c.weather_code;realWeather={icon:view[0],label:view[1],temp:Math.round(c.temperature_2m),rain:wet||[51,53,55,61,63,65,80,81,82,95,96,99].includes(code),updated:Date.now()};if(save.weather==='real')weather=realWeather.rain?'rain':'dry';return true}catch(e){if(territoryConfig&&!territoryConfig.timezone)territoryConfig.timezone=World.approxTimezoneForLon(territoryConfig.center?.longitude||0);realWeather={...realWeather,icon:'⚠️',label:'Météo indisponible'};return false}}
 setInterval(()=>{if(save.weather==='real')refreshRealWeather()},600000);
 function applyRenderResolution(){dpr=Math.max(.55,baseDpr*adaptiveScale);cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0)}function resize(){baseDpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;applyRenderResolution()}addEventListener('resize',resize);resize();
 let fxPipeline=null,fxDisabled=false;
@@ -208,7 +215,7 @@ function parseOSM(data,name,bounds=null,options={}){
   const lat0=origin?Number(origin.lat):Number(p0.lat);
   const lon0=origin?Number(origin.lon):Number(p0.lon);
   const cos=origin?.cos||Math.cos(lat0*Math.PI/180);
-  const project=p=>({x:(p.lon-lon0)*111320*cos,y:(lat0-p.lat)*111320});
+  const project=p=>({x:World.lonDelta(p.lon,lon0)*111320*cos,y:(lat0-p.lat)*111320});
   const m=incremental?options.into:graph(name,'osm');
   m.geoOrigin={lat:lat0,lon:lon0,cos};
   m.streaming=true;
@@ -216,11 +223,11 @@ function parseOSM(data,name,bounds=null,options={}){
   // Marge ~160 m : les segments et polygones qui traversent le bord de la
   // zone/tuile sont conservés, la déduplication évite les doublons.
   const marginLat=160/111320,marginLon=marginLat/Math.max(.2,Math.abs(cos));
-  const inside=p=>!box||(p.lat>=box[0]-marginLat&&p.lat<=box[2]+marginLat&&p.lon>=box[1]-marginLon&&p.lon<=box[3]+marginLon);
+  const inside=p=>{if(!box)return true;const lon=lon0+World.lonDelta(p.lon,lon0);return p.lat>=box[0]-marginLat&&p.lat<=box[2]+marginLat&&lon>=box[1]-marginLon&&lon<=box[3]+marginLon};
   const centroidInside=geometry=>{
     if(!box)return true;
-    let lat=0,lon=0;for(const p of geometry){lat+=p.lat;lon+=p.lon}
-    return inside({lat:lat/geometry.length,lon:lon/geometry.length});
+    let lat=0,lon=0;for(const p of geometry){lat+=p.lat;lon+=lon0+World.lonDelta(p.lon,lon0)}
+    return inside({lat:lat/geometry.length,lon:World.normalizeLon(lon/geometry.length)});
   };
   const polyKey=(kind,poly)=>kind+':'+poly.map(p=>Math.round(p.x)+','+Math.round(p.y)).join(';');
   const pushPoly=(list,kind,poly)=>{
@@ -315,8 +322,8 @@ function trafficEdgesNear(minRadius=90,maxRadius=430){const pool=map.edges.filte
 function makeNPC(type,edgePool=null){let e=pick(edgePool||map.edges),t=rand();const dirs=World.allowedDirections(e);let [from,to]=dirs[Math.floor(rand()*dirs.length)]||[e.a,e.b];if(from===e.b)t=1-t;let a=map.nodes[from],b=map.nodes[to];return{type,from,to,t,x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t),a:angle(a,b),speed:0,targetSpeed:type==='cop'?27:8+rand()*7,color:type==='cop'?'#dce8f1':pick(['#b3ccd1','#dad4ba','#c46f55','#789cba','#ede4d9','#8f9b9d']),route:[],routeTime:0}}
 function path(start,goal){if(start===goal)return[];let q=[start],seen=new Map([[start,-1]]);for(let i=0;i<q.length&&i<18000;i++){let id=q[i];for(let l of map.nodes[id].links){if(seen.has(l.to))continue;seen.set(l.to,id);if(l.to===goal){let out=[],cur=goal;while(cur!==start){out.push(cur);cur=seen.get(cur)}return out.reverse()}q.push(l.to)}}return[]}
 function chooseTarget(from,minimum=180){const reachFrom=directed=>{let reach=[from],seen=new Set([from]);for(let i=0;i<reach.length;i++){const id=reach[i];const next=directed?map.nodes[id].links.map(l=>l.to):map.edges.filter(e=>e.a===id||e.b===id).map(e=>e.a===id?e.b:e.a);for(let to of next)if(!seen.has(to)){seen.add(to);reach.push(to)}}return reach};let reach=reachFrom(true),options=reach.filter(id=>id!==from&&dist(map.nodes[from],map.nodes[id])>minimum);if(!options.length){reach=reachFrom(false);options=reach.filter(id=>id!==from&&dist(map.nodes[from],map.nodes[id])>minimum)}return pick(options.length?options:reach.filter(id=>id!==from).length?reach.filter(id=>id!==from):reach)}
-function homeRoadPoint(){if(!map?.geoOrigin||!map.edges?.length)return null;const spawn=territoryConfig?.spawn||territoryConfig?.center;if(!spawn)return null;let g=map.geoOrigin,p={x:(spawn.longitude-g.lon)*111320*g.cos,y:(g.lat-spawn.latitude)*111320},B=map.bounds;if(!B||p.x<B.minX-350||p.x>B.maxX+350||p.y<B.minY-350||p.y>B.maxY+350)return null;let best=null,bd=Infinity;for(let e of map.edges){let dx=e.B.x-e.A.x,dy=e.B.y-e.A.y,t=clamp(((p.x-e.A.x)*dx+(p.y-e.A.y)*dy)/(dx*dx+dy*dy||1),0,1),q={x:e.A.x+t*dx,y:e.A.y+t*dy},dd=dist(p,q);if(dd<bd){bd=dd;best=q}}return bd<=1200?best:null}
-function spawn(){ended=false;let B=map.bounds,center={x:(B.minX+B.maxX)/2,y:(B.minY+B.maxY)/2},home=homeRoadPoint(),origin=startPoint||home||center;let valid=map.edges.filter(e=>e.l>25&&[.16,.25,.35,.45,.55,.65,.75,.84].every(t=>!collides({x:lerp(e.A.x,e.B.x,t),y:lerp(e.A.y,e.B.y,t)})));if(!valid.length)valid=map.edges.filter(e=>e.l>7&&!collides({x:(e.A.x+e.B.x)/2,y:(e.A.y+e.B.y)/2}));let best=null,bd=Infinity;for(let e of(valid.length?valid:map.edges)){let dx=e.B.x-e.A.x,dy=e.B.y-e.A.y,t=clamp(((origin.x-e.A.x)*dx+(origin.y-e.A.y)*dy)/(dx*dx+dy*dy||1),.08,.92),q={x:lerp(e.A.x,e.B.x,t),y:lerp(e.A.y,e.B.y,t)},dd=dist(origin,q);if(dd<bd){bd=dd;best={e,q}}}let e=best.e;let heading=angle(e.A,e.B);if(e.oneway===-1)heading=wrap(heading+Math.PI);else if(!e.oneway&&Math.cos(heading)>0)heading=wrap(heading+Math.PI);player={x:best.q.x,y:best.q.y,a:heading,v:0,hp:100,hpRegenDelay:0,boost:100,impact:0,roll:null,rollCooldown:0};const fx=-Math.sin(heading),fy=Math.cos(heading),hx=Math.cos(heading),hy=Math.sin(heading);fallbackDinos=['trex','triceratops','utahraptor','carnotaurus','spinosaurus','ankylosaurus','parasaurolophus','stego','brachio'].map((type,i)=>{const angle=i*2.399963229728653,radius=62+i*10;return{x:player.x+Math.cos(angle)*radius,y:player.y+Math.sin(angle)*radius,type,seed:(i+1)/11}});cam.x=player.x;cam.y=player.y;cam.rot=0;traffic=Array.from({length:12},()=>makeNPC('car',trafficEdgesNear())).filter(n=>dist(n,player)>25);police=[];heat=0;heatTimer=0;elapsed=0;clock=18.5;weather=save.weather==='rain'?'rain':save.weather==='real'?(realWeather.rain?'rain':'dry'):'dry';setMission(mode)}
+function homeRoadPoint(){if(!map?.geoOrigin||!map.edges?.length)return null;const spawn=territoryConfig?.spawn||territoryConfig?.center;if(!spawn)return null;let g=map.geoOrigin,p={x:World.lonDelta(spawn.longitude,g.lon)*111320*g.cos,y:(g.lat-spawn.latitude)*111320},B=map.bounds;if(!B||p.x<B.minX-350||p.x>B.maxX+350||p.y<B.minY-350||p.y>B.maxY+350)return null;let best=null,bd=Infinity;for(let e of map.edges){let dx=e.B.x-e.A.x,dy=e.B.y-e.A.y,t=clamp(((p.x-e.A.x)*dx+(p.y-e.A.y)*dy)/(dx*dx+dy*dy||1),0,1),q={x:e.A.x+t*dx,y:e.A.y+t*dy},dd=dist(p,q);if(dd<bd){bd=dd;best=q}}if(best)best.distance=bd;return bd<=1200?best:null}
+function spawn(){ended=false;let B=map.bounds,center={x:(B.minX+B.maxX)/2,y:(B.minY+B.maxY)/2},home=homeRoadPoint(),origin=startPoint||home||center;let valid=map.edges.filter(e=>e.l>25&&[.16,.25,.35,.45,.55,.65,.75,.84].every(t=>!collides({x:lerp(e.A.x,e.B.x,t),y:lerp(e.A.y,e.B.y,t)})));if(!valid.length)valid=map.edges.filter(e=>e.l>7&&!collides({x:(e.A.x+e.B.x)/2,y:(e.A.y+e.B.y)/2}));let best=null,bd=Infinity;for(let e of(valid.length?valid:map.edges)){let dx=e.B.x-e.A.x,dy=e.B.y-e.A.y,t=clamp(((origin.x-e.A.x)*dx+(origin.y-e.A.y)*dy)/(dx*dx+dy*dy||1),.08,.92),q={x:lerp(e.A.x,e.B.x,t),y:lerp(e.A.y,e.B.y,t)},dd=dist(origin,q);if(dd<bd){bd=dd;best={e,q}}}let e=best.e;let heading=angle(e.A,e.B);if(e.oneway===-1)heading=wrap(heading+Math.PI);else if(!e.oneway&&Math.cos(heading)>0)heading=wrap(heading+Math.PI);player={x:best.q.x,y:best.q.y,a:heading,v:0,hp:100,hpRegenDelay:0,boost:100,impact:0,roll:null,rollCooldown:0};const fx=-Math.sin(heading),fy=Math.cos(heading),hx=Math.cos(heading),hy=Math.sin(heading);fallbackDinos=['trex','triceratops','utahraptor','carnotaurus','spinosaurus','ankylosaurus','parasaurolophus','stego','brachio'].map((type,i)=>{const angle=i*2.399963229728653,radius=62+i*10;return{x:player.x+Math.cos(angle)*radius,y:player.y+Math.sin(angle)*radius,type,seed:(i+1)/11}});cam.x=player.x;cam.y=player.y;cam.rot=0;traffic=Array.from({length:12},()=>makeNPC('car',trafficEdgesNear())).filter(n=>dist(n,player)>25);police=[];heat=0;heatTimer=0;elapsed=0;clock=territoryLocalHour==null?18.5:territoryLocalHour;weather=save.weather==='rain'?'rain':save.weather==='real'?(realWeather.rain?'rain':'dry'):'dry';setMission(mode)}
 function setMission(m){let n=nearNode(player);mission=m==='courier'?{type:m,phase:0,target:chooseTarget(n,140),time:140,total:0}:m==='trial'?{type:m,target:chooseTarget(n,170),time:105,done:0}:m==='pursuit'?{type:m,time:60,best:0}:null;if(m==='pursuit'){heat=2;heatTimer=999;syncPolice()}}
 function syncPolice(){let want=heat?Math.min(heat+1,6):0;while(police.length<want){let p=makeNPC('cop');let candidates=map.edges.filter(e=>dist(e.A,player)>90&&dist(e.A,player)<350);if(candidates.length){let e=pick(candidates);const [from,to]=World.allowedDirections(e)[0]||[e.a,e.b];let a=map.nodes[from],b=map.nodes[to];Object.assign(p,{from,to,t:0,x:a.x,y:a.y,a:angle(a,b)})}police.push(p)}while(police.length>want)police.pop()}
 function notify(s){$('toast').textContent=s;$('toast').style.display='block';toastTime=2.8}
@@ -524,9 +531,9 @@ async function resolveCountryCode(latitude,longitude){
 // Charge progressivement les tuiles OSM de 1 km autour du joueur (priorité
 // à la direction de déplacement) et les fusionne dans la carte courante.
 // Borné : une requête à la fois, plafond d'objets par tuile, éviction des
-// tuiles lointaines au-delà des plafonds mémoire. Les tuiles streamées ne
-// sont pas persistées dans IndexedDB ; le cache HTTP du service worker
-// (14 jours) rend les rechargements rapides.
+// tuiles lointaines au-delà des plafonds mémoire. Les tuiles streamées sont
+// persistées dans IndexedDB (14 jours, plafonds entrées/octets) en plus du
+// cache HTTP du service worker.
 const STREAM_MAX_EDGES=70000,STREAM_MAX_BUILDINGS=45000,STREAM_MAX_ELEMENTS=26000;
 let streamTiles=new Map(); // key -> {state:'loaded'|'loading'|'failed',retryAt}
 let streamLoading=false,streamTimer=0,streamNextFetchAt=0,streamAnnounced=false,streamServerIndex=0;
@@ -553,8 +560,17 @@ async function fetchStreamTile(tile){
   streamLoading=true;
   streamTiles.set(tile.key,{state:'loading'});
   const geoBounds=World.tileGeoBounds(map.geoOrigin,tile.tx,tile.ty);
-  const box=geoBounds.join(',');
-  const query='[out:json][timeout:60];(way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road)$"]('+box+');way[building]('+box+');way[leisure=park]('+box+');way[natural=water]('+box+'););out geom;';
+  const cachedTile=await restoreStreamTile(geoBounds);
+  if(cachedTile){
+    try{
+      parseOSM({elements:cachedTile.elements},map.name,geoBounds,{into:map,origin:map.geoOrigin,tileKey:tile.key});
+      index(map);streamTiles.set(tile.key,{state:'loaded',cached:true});evictStreamTiles();hud();minimap();
+    }catch(error){streamTiles.set(tile.key,{state:'failed',retryAt:Date.now()+60000});console.warn('OVERDRIVE tuile cache',tile.key,error)}
+    streamLoading=false;streamNextFetchAt=Date.now()+150;return;
+  }
+  const boxes=World.splitBoundsForOverpass(geoBounds);
+  const clauses=boxes.map(b=>{const box=b.join(',');return 'way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road)$"]('+box+');way[building]('+box+');way[leisure=park]('+box+');way[natural=water]('+box+');'}).join('');
+  const query='[out:json][timeout:60];('+clauses+');out geom;';
   const servers=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
   let payload=null,lastError=null;
   for(let attempt=0;attempt<servers.length&&!payload;attempt++){
@@ -577,7 +593,7 @@ async function fetchStreamTile(tile){
       degraded=true;
     }
     const edgesBefore=map.edges.length;
-    parseOSM({elements},map.name,geoBounds,{into:map,origin:map.geoOrigin,tileKey:tile.key});
+    parseOSM({elements},map.name,geoBounds,{into:map,origin:map.geoOrigin,tileKey:tile.key});persistStreamTile(geoBounds,elements);
     index(map);
     streamTiles.set(tile.key,{state:'loaded',degraded});
     evictStreamTiles();
@@ -626,45 +642,318 @@ function show(){running=false;$('overlay').hidden=false;keys={};resetTouch();per
 function hide(){stopMenuMusic();if(ended){start(mode);return}$('overlay').hidden=true;running=true;startAudio()}
 function start(m){mode=m;spawn();if(save.weather==='real')refreshRealWeather();hide();notify(modes.find(x=>x[0]===m)[1])}
 function renderMenu(page='home',msg=''){stopSiren();show();let d=$('dialog');if(page==='garage'){d.innerHTML='<h2>Garage</h2><p>Crédits : <b>'+save.cash+' €</b> • '+save.completed+' défis réussis</p><section class="showroom"><canvas id="garage-preview" width="720" height="340" aria-label="Aperçu 3D rotatif du véhicule sélectionné"></canvas><div class="showroom-caption"><strong id="preview-name"></strong><span>Fais glisser pour tourner le véhicule</span></div></section><div class="cards">'+cars.map((c,i)=>'<button class="choice '+(save.car===i?'active':'')+'" data-car="'+i+'"><div style="background:'+c.color+';width:65px;height:20px;border-radius:8px;margin-bottom:10px;border:2px solid #fff4"></div><strong>'+c.name+'</strong><span>'+Math.round(c.max*3.6)+' km/h · '+(save.unlocked.includes(i)?'Disponible':c.price+' €')+'</span></button>').join('')+'</div><button id="back">Retour</button>';const preview=$('garage-preview'),pctx=preview.getContext('2d');let yaw=-.55,drag=false,lastX=0;const spec=cars[save.car];$('preview-name').textContent=spec.name+(spec.kind==='police'?' · Gyrophares bleus':spec.kind==='fire'?' · Camion de secours':'');function drawPreview(){if($('garage-preview')!==preview)return;const w=preview.width,h=preview.height;pctx.clearRect(0,0,w,h);pctx.fillStyle='#0b1c22';pctx.fillRect(0,0,w,h);pctx.fillStyle='#17363a';pctx.beginPath();pctx.ellipse(w/2,h*.78,205,36,0,0,Math.PI*2);pctx.fill();const truck=spec.kind==='fire',L=truck?3.2:2.45,Wd=truck?1.3:1.15;const project3=(x,y,z)=>{const xx=x*Math.cos(yaw)+z*Math.sin(yaw),zz=-x*Math.sin(yaw)+z*Math.cos(yaw);return{x:w/2+xx*48,y:h*.68-y*43+zz*13}};const face=(pts,fill,stroke='#071318')=>{pctx.beginPath();pts.forEach((v,i)=>{const q=project3(...v);if(!i)pctx.moveTo(q.x,q.y);else pctx.lineTo(q.x,q.y)});pctx.closePath();pctx.fillStyle=fill;pctx.fill();pctx.strokeStyle=stroke;pctx.lineWidth=3;pctx.stroke()};const box=(x0,x1,y0,y1,z0,z1,fill)=>{face([[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0]],fill);face([[x1,y0,z0],[x1,y0,z1],[x1,y1,z1],[x1,y1,z0]],shade(fill,.78));face([[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]],shade(fill,1.12))};const shade=(hex,k)=>{let n=parseInt(hex.slice(1),16),r=Math.min(255,((n>>16)&255)*k),g=Math.min(255,((n>>8)&255)*k),b=Math.min(255,(n&255)*k);return 'rgb('+r+','+g+','+b+')'};box(-Wd, Wd,.35,.95,-L,L,spec.color);if(truck){box(-.98,.98,.85,1.9,-2.55,-.15,'#d94335');box(-.78,.78,.95,1.62,1.25,2.7,'#f1eee3');box(-.82,.82,1.05,1.42,2.71,2.73,'#83b9c3')}else{box(-.82,.82,.9,1.65,.15,1.65,spec.kind==='police'?'#f0f4f7':'#45636a');if(spec.kind==='police'){box(-1.17,1.17,.75,.9,-1.7,1.7,'#2057a5');box(-.78,.78,1.67,1.76,-.25,.25,'#253f63')}}for(const x of [-1,1])for(const z of [-L*.62,L*.62]){const q=project3(x*Wd,.38,z);pctx.fillStyle='#11191d';pctx.beginPath();pctx.ellipse(q.x,q.y,18,27,.12,0,Math.PI*2);pctx.fill();pctx.strokeStyle='#9eafb1';pctx.lineWidth=5;pctx.stroke()}if(spec.kind==='police'||spec.kind==='fire'){const q=project3(0,2.0,0);pctx.fillStyle=Math.floor(performance.now()/220)%2?'#f04c48':'#428cff';pctx.shadowBlur=22;pctx.shadowColor=pctx.fillStyle;pctx.fillRect(q.x-30,q.y-7,60,14);pctx.shadowBlur=0}if(spec.kind==='fire'){const q=project3(0,1.5,-1.1);pctx.fillStyle='#f0c64a';pctx.fillRect(q.x-55,q.y-4,110,8)}if(!drag)yaw+=.004;requestAnimationFrame(drawPreview)}preview.onpointerdown=e=>{drag=true;lastX=e.clientX;preview.setPointerCapture(e.pointerId)};preview.onpointermove=e=>{if(drag){yaw+=(e.clientX-lastX)*.012;lastX=e.clientX}};preview.onpointerup=preview.onpointercancel=()=>{drag=false};drawPreview();d.querySelectorAll('[data-car]').forEach(b=>b.onclick=()=>{let i=+b.dataset.car;if(!save.unlocked.includes(i)){if(save.cash<cars[i].price){notify('Crédits insuffisants');return}save.cash-=cars[i].price;save.unlocked.push(i)}save.car=i;persist();renderMenu('garage')});$('back').onclick=()=>renderMenu();return}
-if(page==='map'){d.innerHTML='<h2>Carte du monde</h2><p>Chargez le réseau routier de Pau via OpenStreetMap. La zone élargie couvre le centre et les quartiers périphériques. La carte peut être volumineuse : elle sera conservée dans le stockage local du navigateur.</p><div class="row"><input id="place" value="10 rue des Touyas, 64000 Pau, France" aria-label="Ville"><button class="primary" id="search">Rechercher</button></div><div class="row" style="margin-top:10px"><input id="lat" value="" aria-label="Latitude"><input id="lon" value="" aria-label="Longitude"><button id="load">Charger le territoire</button></div><p class="small">Zone de jeu : déplace les quatre poignées pour ajuster le quartier. Clique sur la carte pour déplacer la sélection.</p><div id="territory-map" role="application" aria-label="Carte interactive de sélection du quartier"></div><p id="mapstatus" role="status" class="label">Carte actuelle : '+escapeHTML(map.name)+' • '+map.edges.length+' segments • '+map.buildings.length+' bâtiments</p><div class="row"><button id="load-buildings">Charger / actualiser les bâtiments OSM</button></div><p><strong>Point de départ</strong> — clique sur une route de l’aperçu pour choisir où commencer. Le départ est recalé sur la chaussée la plus proche.</p><canvas id="startmap" width="720" height="360" style="width:100%;height:auto;max-height:42vh;background:#102626;border:1px solid #496069;border-radius:9px;touch-action:pan-y"></canvas><div class="row"><button id="auto-start">Départ automatique</button><button id="start-here" class="primary" disabled>Démarrer depuis ce point</button><span id="startstatus" class="label">Départ automatique : centre de la carte</span></div><div class="row"><button id="import">Importer JSON Overpass</button><input id="file" type="file" accept=".json,application/json" hidden><button id="export" '+(loadedMap?'':'disabled')+'>Exporter la carte</button><button id="demo">Quartier fictif</button>'+(HAS_LOCAL_TERRITORY?'<button id="real-pau">Pau réel (carte locale)</button>':'')+'</div><p class="footer">Données de carte : <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL)</a>. La simulation est fictive, les sens uniques et règles routières réels ne sont pas simulés.</p><button id="back">Retour</button>';const stat=s=>$('mapstatus').textContent=s;
-let territoryLeaflet=null,territoryRect=null,territoryHandles=[],territorySelection=null;
+if(page==='map'){
+d.innerHTML='<h2>Carte du monde</h2><p>Choisis n’importe quelle adresse dans le monde : le réseau routier OpenStreetMap autour du point sera chargé, puis le streaming de tuiles prolongera la carte au fil de la conduite. Pau reste le territoire par défaut.</p>'
++'<div class="row"><input id="place" placeholder="Adresse, ville ou lieu — ex. 10 Downing Street, London" aria-label="Adresse"><button class="primary" id="search">Rechercher</button></div>'
++'<div id="place-results" class="cards" style="margin:10px 0"></div>'
++'<div id="place-lists"></div>'
++'<div class="row" style="margin-top:10px"><label class="label">Zone initiale <select id="zone-size" aria-label="Taille de la zone en kilomètres"><option value="2">2 × 2 km</option><option value="3" selected>3 × 3 km</option><option value="4">4 × 4 km</option><option value="6">6 × 6 km</option></select></label><input id="lat" value="" aria-label="Latitude"><input id="lon" value="" aria-label="Longitude"><button id="load">Charger le territoire</button></div>'
++'<p class="small">Zone de jeu en kilomètres, identique partout sur le globe : déplace les quatre poignées pour l’ajuster, clique sur la carte pour la recentrer. Le départ se fera sur la route la plus proche de l’adresse.</p>'
++'<div id="territory-map" role="application" aria-label="Carte interactive de sélection du quartier"></div>'
++'<p id="mapstatus" role="status" class="label">Carte actuelle : '+escapeHTML(map.name)+' • '+map.edges.length+' segments • '+map.buildings.length+' bâtiments</p>'
++'<div class="row"><button id="load-buildings">Charger / actualiser les bâtiments OSM</button></div>'
++'<p><strong>Point de départ</strong> — par défaut sur la route la plus proche de l’adresse choisie, ou clique sur une route de l’aperçu pour le déplacer.</p>'
++'<canvas id="startmap" width="720" height="360" style="width:100%;height:auto;max-height:42vh;background:#102626;border:1px solid #496069;border-radius:9px;touch-action:pan-y"></canvas>'
++'<div class="row"><button id="auto-start">Départ automatique</button><button id="start-here" class="primary" disabled>Démarrer depuis ce point</button><span id="startstatus" class="label">Départ automatique</span></div>'
++'<div class="row"><button id="import">Importer JSON Overpass</button><input id="file" type="file" accept=".json,application/json" hidden><button id="export" '+(loadedMap?'':'disabled')+'>Exporter la carte</button><button id="demo">Quartier fictif</button>'+(HAS_LOCAL_TERRITORY?'<button id="real-pau">Pau réel (carte locale)</button>':'')+'</div>'
++'<p class="footer">Données de carte : <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL)</a>, recherche Nominatim. Sens uniques et côté de conduite du pays sont pris en compte pour le trafic ; le reste de la simulation est arcade.</p><button id="back">Retour</button>';
+const stat=s=>$('mapstatus').textContent=s;
+let territoryLeaflet=null,territoryRect=null,territoryHandles=[],territorySelection=null,addressMarker=null;
+let places={recent:[],favorites:[]};
+const zoneKm=()=>Number($('zone-size')?.value)||3;
+function zoneLabel(bounds){const size=World.boundsSizeKm(bounds);return size.widthKm.toFixed(1)+' km × '+size.heightKm.toFixed(1)+' km'+(World.crossesAntimeridian(bounds)?' · traverse l’antiméridien':'')}
 function setTerritorySelection(bounds){
  const b=bounds.map(Number);if(b.length!==4||!b.every(Number.isFinite)||b[0]>=b[2]||b[1]>=b[3])return;
  territorySelection=b;
  if(!territoryLeaflet)return;
- const corners=[[b[0],b[1]],[b[0],b[3]],[b[2],b[3]],[b[2],b[1]]];
- if(!territoryRect)territoryRect=L.rectangle([[b[0],b[1]],[b[2],b[3]]],{color:'#6cf2d5',weight:2,fillColor:'#6cf2d5',fillOpacity:.12}).addTo(territoryLeaflet);
- else territoryRect.setBounds([[b[0],b[1]],[b[2],b[3]]]);
+ const clampLon=v=>Math.max(-180,Math.min(180,v));
+ const display=[[b[0],clampLon(b[1])],[b[2],clampLon(b[3])]];
+ if(!territoryRect)territoryRect=L.rectangle(display,{color:'#6cf2d5',weight:2,fillColor:'#6cf2d5',fillOpacity:.12}).addTo(territoryLeaflet);
+ else territoryRect.setBounds(display);
  territoryHandles.forEach(h=>h.remove());territoryHandles=[];
  const icon=L.divIcon({className:'od-territory-handle',iconSize:[18,18],iconAnchor:[9,9]});
+ const corners=[[b[0],b[1]],[b[0],b[3]],[b[2],b[3]],[b[2],b[1]]];
  corners.forEach((point,index)=>{
-  const marker=L.marker(point,{draggable:true,icon}).addTo(territoryLeaflet);
+  const marker=L.marker([point[0],World.normalizeLon(point[1])],{draggable:true,icon}).addTo(territoryLeaflet);
   marker.on('dragend',event=>{
    const moved=event.target.getLatLng(),fixed=corners[(index+2)%4];
-   const next=[Math.min(moved.lat,fixed[0]),Math.min(moved.lng,fixed[1]),Math.max(moved.lat,fixed[0]),Math.max(moved.lng,fixed[1])];
-   if(next[2]-next[0]<.002||next[3]-next[1]<.002){stat('Zone trop petite : agrandis légèrement la sélection.');setTerritorySelection(b);return}
-   if(next[2]-next[0]>.10||next[3]-next[1]>.10){stat('Zone trop grande : limite la sélection à un quartier.');setTerritorySelection(b);return}
-   setTerritorySelection(next);$('lat').value=((next[0]+next[2])/2).toFixed(6);$('lon').value=((next[1]+next[3])/2).toFixed(6);
-   stat('Quartier sélectionné · '+((next[2]-next[0])*111.32).toFixed(1)+' km × '+((next[3]-next[1])*111.32*Math.cos((next[0]+next[2])*Math.PI/360)).toFixed(1)+' km');
+   const movedLon=fixed[1]+World.lonDelta(moved.lng,fixed[1]);
+   const next=[Math.min(moved.lat,fixed[0]),Math.min(movedLon,fixed[1]),Math.max(moved.lat,fixed[0]),Math.max(movedLon,fixed[1])];
+   const size=World.boundsSizeKm(next);
+   if(size.widthKm<.5||size.heightKm<.5){stat('Zone trop petite : minimum environ 0,5 km de côté.');setTerritorySelection(b);return}
+   if(size.widthKm>6.5||size.heightKm>6.5){stat('Zone trop grande : maximum environ 6,5 km de côté, le streaming prendra le relais en roulant.');setTerritorySelection(b);return}
+   setTerritorySelection(next);
+   $('lat').value=((next[0]+next[2])/2).toFixed(6);$('lon').value=World.normalizeLon((next[1]+next[3])/2).toFixed(6);
+   stat('Quartier sélectionné · '+zoneLabel(next));
   });territoryHandles.push(marker);
  });
 }
-function setTerritorySelectionAround(lat,lon,halfLat=.015,halfLon=.02){
- const b=[lat-halfLat,lon-halfLon,lat+halfLat,lon+halfLon];setTerritorySelection(b);if(territoryLeaflet)territoryLeaflet.setView([lat,lon],14);
+function setTerritorySelectionAround(lat,lon,sizeKm){
+ const b=World.boundsAroundKm(lat,lon,sizeKm||zoneKm());
+ setTerritorySelection(b);
+ if(territoryLeaflet){
+  territoryLeaflet.setView([lat,World.normalizeLon(lon)],14);
+  if(addressMarker)addressMarker.setLatLng([lat,World.normalizeLon(lon)]);
+  else addressMarker=L.marker([lat,World.normalizeLon(lon)]).addTo(territoryLeaflet);
+ }
+ return b;
 }
 function initTerritoryPicker(){
  const el=$('territory-map');if(!el||!window.L)return;
- if(territoryLeaflet){territoryLeaflet.remove();territoryLeaflet=null;territoryRect=null;territoryHandles=[]}
- const lat=Number($('lat').value)||territoryConfig?.center?.latitude||43.33,lon=Number($('lon').value)||territoryConfig?.center?.longitude||-.327;
- territoryLeaflet=L.map(el,{scrollWheelZoom:false}).setView([lat,lon],14);
+ if(territoryLeaflet){territoryLeaflet.remove();territoryLeaflet=null;territoryRect=null;territoryHandles=[];addressMarker=null}
+ const lat=Number($('lat').value)||pendingPlace?.lat||territoryConfig?.center?.latitude||43.33;
+ const lon=Number($('lon').value)||pendingPlace?.lon||territoryConfig?.center?.longitude||-.327;
+ territoryLeaflet=L.map(el,{scrollWheelZoom:false}).setView([lat,World.normalizeLon(lon)],14);
  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(territoryLeaflet);
- territoryLeaflet.on('click',event=>{const b=territorySelection||[lat-.015,lon-.02,lat+.015,lon+.02],h=(b[2]-b[0])/2,w=(b[3]-b[1])/2;setTerritorySelectionAround(event.latlng.lat,event.latlng.lng,h,w);stat('Zone repositionnée · ajuste les poignées si nécessaire.')});
- const b=territoryConfig?.id==='pau'?territoryBounds():[lat-.015,lon-.02,lat+.015,lon+.02];setTerritorySelection(b);territoryLeaflet.fitBounds([[b[0],b[1]],[b[2],b[3]]],{padding:[18,18]});setTimeout(()=>territoryLeaflet.invalidateSize(),80);
+ territoryLeaflet.on('click',event=>{
+  const size=territorySelection?World.boundsSizeKm(territorySelection):{widthKm:zoneKm(),heightKm:zoneKm()};
+  setTerritorySelection(World.boundsAroundKm(event.latlng.lat,event.latlng.lng,size.widthKm,size.heightKm));
+  $('lat').value=event.latlng.lat.toFixed(6);$('lon').value=event.latlng.lng.toFixed(6);
+  stat('Zone repositionnée · '+zoneLabel(territorySelection)+' · ajuste les poignées si nécessaire.');
+ });
+ const b=territoryConfig?.id==='pau'&&!pendingPlace?territoryBounds():World.boundsAroundKm(lat,lon,zoneKm());
+ setTerritorySelection(b);
+ territoryLeaflet.fitBounds([[b[0],Math.max(-180,b[1])],[b[2],Math.min(180,b[3])]],{padding:[18,18]});
+ setTimeout(()=>territoryLeaflet.invalidateSize(),80);
 }
-const picker=$('startmap'),pc=picker.getContext('2d');const drawPicker=()=>{let B=map.bounds,w=picker.width,h=picker.height,pad=12,sc=Math.min((w-pad*2)/(B.maxX-B.minX||1),(h-pad*2)/(B.maxY-B.minY||1)),ox=(w-(B.maxX-B.minX)*sc)/2,oy=(h-(B.maxY-B.minY)*sc)/2;pc.fillStyle='#102626';pc.fillRect(0,0,w,h);pc.strokeStyle='#78918a';pc.lineWidth=1.2;pc.beginPath();for(let e of map.edges){pc.moveTo(ox+(e.A.x-B.minX)*sc,oy+(e.A.y-B.minY)*sc);pc.lineTo(ox+(e.B.x-B.minX)*sc,oy+(e.B.y-B.minY)*sc)}pc.stroke();let hp=homeRoadPoint();if(hp){let hx=ox+(hp.x-B.minX)*sc,hy=oy+(hp.y-B.minY)*sc;pc.fillStyle='#ffc45c';pc.strokeStyle='#071318';pc.lineWidth=2;pc.beginPath();pc.arc(hx,hy,6,0,TAU);pc.fill();pc.stroke();pc.fillStyle='#ffe0a0';pc.font='bold 11px system-ui';pc.fillText('TOUYAS',hx+9,hy-8)}if(startPoint){pc.fillStyle='#6cf2d5';pc.strokeStyle='#071318';pc.lineWidth=3;pc.beginPath();pc.arc(ox+(startPoint.x-B.minX)*sc,oy+(startPoint.y-B.minY)*sc,7,0,TAU);pc.fill();pc.stroke()}picker._view={B,sc,ox,oy}};picker.addEventListener('pointerdown',e=>{e.preventDefault();let r=picker.getBoundingClientRect(),v=picker._view;if(!v)return;let x=(e.clientX-r.left)*picker.width/r.width,y=(e.clientY-r.top)*picker.height/r.height,p={x:v.B.minX+(x-v.ox)/v.sc,y:v.B.minY+(y-v.oy)/v.sc},best=null,bd=Infinity;for(let edge of map.edges){let dx=edge.B.x-edge.A.x,dy=edge.B.y-edge.A.y,t=clamp(((p.x-edge.A.x)*dx+(p.y-edge.A.y)*dy)/(dx*dx+dy*dy||1),0,1),q={x:edge.A.x+t*dx,y:edge.A.y+t*dy},dd=dist(p,q);if(dd<bd){bd=dd;best=q}}if(best){startPoint=best;$('startstatus').textContent='Départ sélectionné · prêt à démarrer';$('start-here').disabled=false;drawPicker()}});$('auto-start').onclick=()=>{startPoint=null;$('startstatus').textContent='Départ automatique : centre de la carte';$('start-here').disabled=true;drawPicker()};$('start-here').onclick=()=>{if(startPoint)start('free')};const choose=(raw,name,bbox=null)=>{let next=parseOSM(raw,name,bbox,Array.isArray(bbox)&&bbox.length===4?{origin:{lat:(bbox[0]+bbox[2])/2,lon:(bbox[1]+bbox[3])/2}}:{});map=next;startPoint=null;pauRoadData=raw;resetStreaming(Array.isArray(bbox)&&bbox.length===4);if(Array.isArray(bbox)&&bbox.length===4){const center={latitude:(bbox[0]+bbox[2])/2,longitude:(bbox[1]+bbox[3])/2},slug='custom-'+Math.round(center.latitude*1000)+'-'+Math.round(center.longitude*1000);territoryConfig={schemaVersion:1,id:slug,displayName:name,locale:'fr-FR',countryCode:pendingCountryCode||'',timezone:'Europe/Paris',bounds:{south:bbox[0],west:bbox[1],north:bbox[2],east:bbox[3]},center,spawn:center,sources:{roads:'OpenStreetMap'},data:{roads:'',buildings:''},layers:{buildings:false,osmGreenAreas:false,ignVegetation:false,powerNetwork:false,enedisHta:false},attribution:'© OpenStreetMap contributors'};const label=$('citylabel');if(label)label.textContent=name.toLocaleUpperCase('fr-FR');if(!territoryConfig.countryCode)resolveCountryCode(center.latitude,center.longitude)}loadedMap={territoryId:territoryConfig?.id,name,data:raw,bbox};cacheMap(loadedMap).catch(()=>{try{let packed=JSON.stringify(loadedMap);if(packed.length<2500000)localStorage.setItem('pau-overdrive-map',packed)}catch{}});spawn();stat('Carte chargée : '+map.edges.length+' segments, '+map.buildings.length+' bâtiments.');$('export').disabled=false;$('startstatus').textContent='Départ automatique : centre de la carte';drawPicker()};drawPicker();initTerritoryPicker();$('load-buildings').onclick=async()=>{let b=$('load-buildings');b.disabled=true;stat('Chargement des bâtiments OpenStreetMap…');try{let ok=await loadTerritoryBuildings(true);stat(ok?'Bâtiments chargés : '+map.buildings.length+' empreintes.':'Bâtiments indisponibles. Le réseau routier reste utilisable.');drawPicker()}finally{b.disabled=false}};
-$('search').onclick=async()=>{let query=$('place').value.trim().toLowerCase();if(query==='pau'||query==='pau, france'){let c=territoryConfig?.center||{latitude:43.33,longitude:-.327};$('lat').value=String(c.latitude);$('lon').value=String(c.longitude);setTerritorySelection(territoryBounds());territoryLeaflet?.setView([c.latitude,c.longitude],14);stat('Pau sélectionné. Ajuste le quartier sur la carte puis charge-le.');return}let b=$('search');b.disabled=true;stat('Recherche de l’adresse…');try{let u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&q='+encodeURIComponent($('place').value);let r=await fetch(u,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Service indisponible');let a=await r.json();if(!a.length)throw Error('Ville introuvable');$('lat').value=a[0].lat;$('lon').value=a[0].lon;pendingCountryCode=(a[0].address?.country_code||'').toUpperCase();setTerritorySelectionAround(Number(a[0].lat),Number(a[0].lon));stat(a[0].display_name+' — ajuste la zone sur la carte puis clique sur Charger.')}catch(e){stat('Recherche indisponible : saisissez les coordonnées ou importez un JSON.')}finally{b.disabled=false}};
-$('load').onclick=async()=>{let lat=Number($('lat').value),lon=Number($('lon').value);if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85||Math.abs(lon)>180){stat('Coordonnées invalides');return}let bounds=territorySelection||[lat-.015,lon-.02,lat+.015,lon+.02];if(bounds[2]-bounds[0]>.10||bounds[3]-bounds[1]>.10){stat('Zone trop grande : sélectionne un quartier plus petit.');return}let b=$('load');b.disabled=true;const placeName=$('place').value.trim()||'Zone sélectionnée',centerLat=(bounds[0]+bounds[2])/2,centerLon=(bounds[1]+bounds[3])/2,cacheTerritoryId='custom-'+Math.round(centerLat*1000)+'-'+Math.round(centerLon*1000),cacheKey=mapCacheKey({territoryId:cacheTerritoryId,bbox:bounds});try{stat('Vérification du cache cartographique…');const cached=await restoreMapCache(cacheKey);if(cached?.data){choose(cached.data,cached.name||placeName,bounds);stat('Territoire restauré depuis le cache : '+map.edges.length.toLocaleString('fr-FR')+' segments et '+map.buildings.length.toLocaleString('fr-FR')+' bâtiments.');return}stat('Téléchargement de la zone en quatre secteurs…');const [south,west,north,east]=bounds,midLat=(south+north)/2,midLon=(west+east)/2,tiles=[[south,west,midLat,midLon],[south,midLon,midLat,east],[midLat,west,north,midLon],[midLat,midLon,north,east]],servers=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'],collected=new Map();for(let index=0;index<tiles.length;index++){const tile=tiles[index],box=tile.join(','),query='[out:json][timeout:75];(way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road)$"]('+box+');way[building]('+box+');way[leisure=park]('+box+');way[natural=water]('+box+'););out geom;';let payload=null,lastError=null;for(let attempt=0;attempt<servers.length;attempt++){const server=servers[(index+attempt)%servers.length];try{const response=await fetch(server+'?data='+encodeURIComponent(query),{signal:AbortSignal.timeout(90000),headers:{Accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const json=await response.json();if(!Array.isArray(json.elements))throw Error('Réponse OSM invalide');payload=json;break}catch(error){lastError=error;if(attempt<servers.length-1)await new Promise(resolve=>setTimeout(resolve,700*(attempt+1)))}}if(!payload)throw Error('Secteur '+(index+1)+'/4 indisponible : '+(lastError?.message||'serveurs Overpass indisponibles'));for(const element of payload.elements)collected.set(element.type+':'+element.id,element);stat('Secteur '+(index+1)+'/4 téléchargé · '+collected.size.toLocaleString('fr-FR')+' objets uniques…')}const payload={elements:[...collected.values()]};if(!payload.elements.length)throw Error('Aucune donnée cartographique retournée');choose(payload,placeName,bounds);stat('Territoire chargé : '+map.edges.length.toLocaleString('fr-FR')+' segments et '+map.buildings.length.toLocaleString('fr-FR')+' bâtiments.')}catch(e){stat('Chargement impossible ('+e.message+'). Le cache précédent est conservé ; réessaie plus tard ou importe un JSON Overpass.')}finally{b.disabled=false}};
-$('import').onclick=()=>$('file').click();$('file').onchange=async()=>{try{let f=$('file').files[0];if(!f)return;if(f.size>35e6)throw Error('Fichier trop volumineux (35 Mo max)');let raw=JSON.parse(await f.text());choose(raw.data||raw,raw.name||f.name.replace(/\.json$/i,''),raw.bbox||null)}catch(e){stat('Import refusé : '+e.message)}};$('export').onclick=()=>{let a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(loadedMap)],{type:'application/json'}));a.href=u;a.download='overdrive-carte.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};$('demo').onclick=()=>{map=demo();resetStreaming(false);loadedMap=null;startPoint=null;clearMapCache();try{localStorage.removeItem('pau-overdrive-map')}catch{}spawn();stat('Quartier fictif chargé.');$('export').disabled=true};if($('real-pau')){const realPauButton=$('real-pau');realPauButton.textContent='Charger Pau réel · secteur Touyas';realPauButton.onclick=async()=>{stat('Chargement du réseau routier réel autour des Touyas…');realPauButton.disabled=true;try{await loadDefaultTerritory()}finally{if(realPauButton.isConnected)realPauButton.disabled=false}}}$('back').onclick=()=>renderMenu();return}
+function selectPlace(place){
+ pendingPlace=place;pendingCountryCode=place.countryCode||'';
+ $('place').value=place.label;$('lat').value=String(place.lat);$('lon').value=String(place.lon);
+ const b=setTerritorySelectionAround(place.lat,place.lon,zoneKm());
+ stat(place.label+' — zone '+zoneLabel(b)+'. Clique sur « Charger le territoire », le départ sera sur la route la plus proche de l’adresse.');
+ renderPlaces();
+}
+function placeButtons(list,kind){
+ return list.map((place,i)=>'<div class="row" style="margin:4px 0"><button class="choice" style="flex:1" data-place-'+kind+'="'+i+'"><strong>'+escapeHTML(World.truncateLabel(place.label,64))+'</strong><span>'+escapeHTML(place.detail||'')+'</span></button><button data-fav-'+kind+'="'+i+'" aria-label="Basculer en favori">'+(places.favorites.some(p=>World.placeKey(p)===World.placeKey(place))?'★':'☆')+'</button></div>').join('');
+}
+function renderPlaces(){
+ const host=$('place-lists');if(!host)return;
+ let html='';
+ if(places.favorites.length)html+='<p class="small">FAVORIS</p>'+placeButtons(places.favorites,'favorites');
+ if(places.recent.length)html+='<p class="small">RÉCENTS</p>'+placeButtons(places.recent,'recent');
+ host.innerHTML=html;
+ for(const kind of ['favorites','recent']){
+  host.querySelectorAll('[data-place-'+kind+']').forEach(btn=>btn.onclick=()=>selectPlace(places[kind][Number(btn.dataset['place'+kind[0].toUpperCase()+kind.slice(1)])]));
+  host.querySelectorAll('[data-fav-'+kind+']').forEach(btn=>btn.onclick=async()=>{
+   const place=places[kind][Number(btn.dataset['fav'+kind[0].toUpperCase()+kind.slice(1)])];
+   places.favorites=World.toggleFavoritePlace(places.favorites,place);
+   await savePlaces(places);renderPlaces();
+  });
+ }
+}
+loadPlaces().then(loaded=>{places=loaded;renderPlaces()});
+$('zone-size').onchange=()=>{
+ const lat=Number($('lat').value),lon=Number($('lon').value);
+ if(Number.isFinite(lat)&&Number.isFinite(lon)&&(lat||lon)){
+  const b=setTerritorySelectionAround(lat,lon,zoneKm());
+  stat('Zone initiale : '+zoneLabel(b));
+ }
+};
+const picker=$('startmap'),pc=picker.getContext('2d');
+const drawPicker=()=>{
+ let B=map.bounds,w=picker.width,h=picker.height,pad=12;
+ const sc=Math.min((w-pad*2)/(B.maxX-B.minX||1),(h-pad*2)/(B.maxY-B.minY||1));
+ const ox=(w-(B.maxX-B.minX)*sc)/2,oy=(h-(B.maxY-B.minY)*sc)/2;
+ pc.fillStyle='#102626';pc.fillRect(0,0,w,h);pc.strokeStyle='#78918a';pc.lineWidth=1.2;pc.beginPath();
+ for(let e of map.edges){pc.moveTo(ox+(e.A.x-B.minX)*sc,oy+(e.A.y-B.minY)*sc);pc.lineTo(ox+(e.B.x-B.minX)*sc,oy+(e.B.y-B.minY)*sc)}
+ pc.stroke();
+ let hp=homeRoadPoint();
+ if(hp){
+  let hx=ox+(hp.x-B.minX)*sc,hy=oy+(hp.y-B.minY)*sc;
+  pc.fillStyle='#ffc45c';pc.strokeStyle='#071318';pc.lineWidth=2;pc.beginPath();pc.arc(hx,hy,6,0,TAU);pc.fill();pc.stroke();
+  pc.fillStyle='#ffe0a0';pc.font='bold 11px system-ui';
+  pc.fillText(territoryConfig?.id==='pau'?'TOUYAS':'DÉPART',hx+9,hy-8);
+ }
+ if(startPoint){pc.fillStyle='#6cf2d5';pc.strokeStyle='#071318';pc.lineWidth=3;pc.beginPath();pc.arc(ox+(startPoint.x-B.minX)*sc,oy+(startPoint.y-B.minY)*sc,7,0,TAU);pc.fill();pc.stroke()}
+ picker._view={B,sc,ox,oy};
+};
+picker.addEventListener('pointerdown',e=>{
+ e.preventDefault();let r=picker.getBoundingClientRect(),v=picker._view;if(!v)return;
+ let x=(e.clientX-r.left)*picker.width/r.width,y=(e.clientY-r.top)*picker.height/r.height;
+ let p={x:v.B.minX+(x-v.ox)/v.sc,y:v.B.minY+(y-v.oy)/v.sc},best=null,bd=Infinity;
+ for(let edge of map.edges){
+  let dx=edge.B.x-edge.A.x,dy=edge.B.y-edge.A.y;
+  let t=clamp(((p.x-edge.A.x)*dx+(p.y-edge.A.y)*dy)/(dx*dx+dy*dy||1),0,1);
+  let q={x:edge.A.x+t*dx,y:edge.A.y+t*dy},dd=dist(p,q);
+  if(dd<bd){bd=dd;best=q}
+ }
+ if(best){startPoint=best;$('startstatus').textContent='Départ sélectionné · prêt à démarrer';$('start-here').disabled=false;drawPicker()}
+});
+$('auto-start').onclick=()=>{startPoint=null;$('startstatus').textContent=pendingPlace?'Départ automatique : adresse choisie':'Départ automatique : centre de la carte';$('start-here').disabled=true;drawPicker()};
+$('start-here').onclick=()=>{if(startPoint)start('free')};
+const choose=(raw,name,bbox=null,place=null)=>{
+ let next=parseOSM(raw,name,bbox,Array.isArray(bbox)&&bbox.length===4?{origin:{lat:(bbox[0]+bbox[2])/2,lon:(bbox[1]+bbox[3])/2}}:{});
+ map=next;startPoint=null;pauRoadData=raw;resetStreaming(Array.isArray(bbox)&&bbox.length===4);
+ if(Array.isArray(bbox)&&bbox.length===4){
+  const center={latitude:(bbox[0]+bbox[2])/2,longitude:World.normalizeLon((bbox[1]+bbox[3])/2)};
+  const slug='custom-'+Math.round(center.latitude*1000)+'-'+Math.round(center.longitude*1000);
+  const spawnPoint=place?{latitude:place.lat,longitude:place.lon}:center;
+  territoryConfig={schemaVersion:1,id:slug,displayName:name,locale:'fr-FR',countryCode:place?.countryCode||pendingCountryCode||'',timezone:World.approxTimezoneForLon(center.longitude),bounds:{south:bbox[0],west:bbox[1],north:bbox[2],east:bbox[3]},center,spawn:spawnPoint,sources:{roads:'OpenStreetMap'},data:{roads:'',buildings:''},layers:{buildings:false,osmGreenAreas:false,ignVegetation:false,powerNetwork:false,enedisHta:false},attribution:'© OpenStreetMap contributors'};
+  territoryLocalHour=null;clockTerritoryId='';
+  const label=$('citylabel');if(label)label.textContent=name.toLocaleUpperCase('fr-FR');
+  if(!territoryConfig.countryCode)resolveCountryCode(center.latitude,center.longitude);
+  refreshRealWeather(); // fuseau réel (timezone=auto) + horloge locale, repli approximatif sinon
+  if(place){
+   places.recent=World.upsertRecentPlace(places.recent,place);
+   savePlaces(places).then(renderPlaces);
+  }
+ }
+ loadedMap={territoryId:territoryConfig?.id,name,data:raw,bbox,place};
+ cacheMap(loadedMap).catch(()=>{try{let packed=JSON.stringify(loadedMap);if(packed.length<2500000)localStorage.setItem('pau-overdrive-map',packed)}catch{}});
+ spawn();
+ const home=homeRoadPoint();
+ let note='';
+ if(place&&home&&home.distance>250)note=' Aucune route à moins de 250 m de l’adresse : départ recalé à '+Math.round(home.distance)+' m.';
+ else if(place&&!home)note=' Aucune route proche de l’adresse dans la zone : départ au centre, essaie une zone plus grande.';
+ stat('Carte chargée : '+map.edges.length.toLocaleString('fr-FR')+' segments, '+map.buildings.length.toLocaleString('fr-FR')+' bâtiments.'+note);
+ $('export').disabled=false;
+ $('startstatus').textContent=place?'Départ automatique : adresse choisie':'Départ automatique : centre de la carte';
+ drawPicker();
+};
+drawPicker();initTerritoryPicker();
+if(pendingPlace)selectPlace(pendingPlace);
+$('load-buildings').onclick=async()=>{
+ let b=$('load-buildings');b.disabled=true;stat('Chargement des bâtiments OpenStreetMap…');
+ try{
+  let ok=await loadTerritoryBuildings(true);
+  stat(ok?'Bâtiments chargés : '+map.buildings.length+' empreintes.':'Bâtiments indisponibles. Le réseau routier reste utilisable.');
+  drawPicker();
+ }finally{b.disabled=false}
+};
+$('search').onclick=async()=>{
+ const query=$('place').value.trim();
+ if(!query){stat('Saisis une adresse, une ville ou un lieu.');return}
+ if(query.toLowerCase()==='pau'||query.toLowerCase()==='pau, france'){
+  const c=territoryConfig?.id==='pau'?territoryConfig.center:{latitude:43.33028,longitude:-0.32726};
+  selectPlace({label:'Pau, France',detail:'64000 · Pau · France',lat:c.latitude,lon:c.longitude,countryCode:'FR',country:'France',postcode:'64000',locality:'Pau'});
+  return;
+ }
+ let b=$('search');b.disabled=true;stat('Recherche de l’adresse…');
+ try{
+  const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&addressdetails=1&q='+encodeURIComponent(query);
+  const r=await fetch(u,{signal:AbortSignal.timeout(15000),headers:{Accept:'application/json'}});
+  if(!r.ok)throw Error('Service indisponible');
+  const results=(await r.json()).map(World.parsePlaceResult).filter(Boolean);
+  if(!results.length)throw Error('Adresse introuvable');
+  const host=$('place-results');
+  host.innerHTML=results.map((place,i)=>'<button class="choice" data-result="'+i+'"><strong>'+escapeHTML(World.truncateLabel(place.label,72))+'</strong><span>'+escapeHTML(place.detail||place.country||'')+(World.drivingSideForCountry(place.countryCode)==='left'?' · conduite à gauche':'')+'</span></button>').join('');
+  host.querySelectorAll('[data-result]').forEach(btn=>btn.onclick=()=>{selectPlace(results[Number(btn.dataset.result)]);host.innerHTML=''});
+  if(results.length===1){selectPlace(results[0]);host.innerHTML=''}
+  else stat(results.length+' résultats : choisis la bonne adresse.');
+ }catch(e){
+  stat('Recherche indisponible ('+e.message+') : saisis les coordonnées ou importe un JSON.');
+ }finally{b.disabled=false}
+};
+async function restoreCachedMapNear(lat,lon){
+ try{
+  const db=await openMapDB();
+  try{
+   const values=await new Promise((resolve,reject)=>{
+    const tx=db.transaction('maps','readonly'),q=tx.objectStore('maps').getAll();
+    tx.oncomplete=()=>resolve(q.result||[]);tx.onerror=()=>reject(tx.error);
+   });
+   const now=Date.now();
+   return values.filter(v=>v?.data&&Array.isArray(v.bbox)&&now-(v.cachedAt||0)<30*24*60*60*1000)
+    .filter(v=>lat>=v.bbox[0]-.02&&lat<=v.bbox[2]+.02&&lon+360*Math.round(((v.bbox[1]+v.bbox[3])/2-lon)/360)>=v.bbox[1]-.02&&lon+360*Math.round(((v.bbox[1]+v.bbox[3])/2-lon)/360)<=v.bbox[3]+.02)
+    .sort((a,b)=>(b.cachedAt||0)-(a.cachedAt||0))[0]||null;
+  }finally{db.close()}
+ }catch{return null}
+}
+$('load').onclick=async()=>{
+ let lat=Number($('lat').value),lon=Number($('lon').value);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85||Math.abs(lon)>180){stat('Coordonnées invalides');return}
+ let bounds=territorySelection||World.boundsAroundKm(lat,lon,zoneKm());
+ const size=World.boundsSizeKm(bounds);
+ if(size.widthKm>6.5||size.heightKm>6.5){stat('Zone trop grande ('+zoneLabel(bounds)+') : limite à environ 6,5 km de côté, le streaming prendra le relais.');return}
+ let b=$('load');b.disabled=true;
+ const place=(pendingPlace&&Math.abs(pendingPlace.lat-lat)<1e-6&&Math.abs(World.lonDelta(pendingPlace.lon,lon))<1e-6)?pendingPlace:null;
+ const placeName=place?World.truncateLabel(place.label,48):($('place').value.trim()||'Zone sélectionnée');
+ const centerLat=(bounds[0]+bounds[2])/2,centerLon=World.normalizeLon((bounds[1]+bounds[3])/2);
+ const cacheTerritoryId='custom-'+Math.round(centerLat*1000)+'-'+Math.round(centerLon*1000);
+ const cacheKey=mapCacheKey({territoryId:cacheTerritoryId,bbox:bounds});
+ try{
+  stat('Vérification du cache cartographique…');
+  const cached=await restoreMapCache(cacheKey);
+  if(cached?.data){
+   choose(cached.data,cached.name||placeName,bounds,place||cached.place||null);
+   stat('Territoire restauré depuis le cache : '+map.edges.length.toLocaleString('fr-FR')+' segments et '+map.buildings.length.toLocaleString('fr-FR')+' bâtiments.');
+   return;
+  }
+  stat('Téléchargement de la zone ('+zoneLabel(bounds)+') en quatre secteurs…');
+  const [south,west,north,east]=bounds,midLat=(south+north)/2,midLon=(west+east)/2;
+  const sectors=[[south,west,midLat,midLon],[south,midLon,midLat,east],[midLat,west,north,midLon],[midLat,midLon,north,east]];
+  const servers=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+  const collected=new Map();
+  for(let index=0;index<sectors.length;index++){
+   const clauses=World.splitBoundsForOverpass(sectors[index]).map(box=>{
+    const q=box.join(',');
+    return 'way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road)$"]('+q+');way[building]('+q+');way[leisure=park]('+q+');way[natural=water]('+q+');';
+   }).join('');
+   const query='[out:json][timeout:75];('+clauses+');out geom;';
+   let payload=null,lastError=null;
+   for(let attempt=0;attempt<servers.length;attempt++){
+    const server=servers[(index+attempt)%servers.length];
+    try{
+     const response=await fetch(server+'?data='+encodeURIComponent(query),{signal:AbortSignal.timeout(90000),headers:{Accept:'application/json'}});
+     if(!response.ok)throw Error('HTTP '+response.status);
+     const json=await response.json();
+     if(!Array.isArray(json.elements))throw Error('Réponse OSM invalide');
+     payload=json;break;
+    }catch(error){lastError=error;if(attempt<servers.length-1)await new Promise(resolve=>setTimeout(resolve,700*(attempt+1)))}
+   }
+   if(!payload)throw Error('Secteur '+(index+1)+'/4 indisponible : '+(lastError?.message||'serveurs Overpass indisponibles'));
+   for(const element of payload.elements)collected.set(element.type+':'+element.id,element);
+   stat('Secteur '+(index+1)+'/4 téléchargé · '+collected.size.toLocaleString('fr-FR')+' objets uniques…');
+  }
+  let elements=[...collected.values()];
+  if(!elements.length)throw Error('Aucune donnée cartographique retournée');
+  let degraded=false;
+  if(elements.length>70000){
+   elements=elements.filter(e=>!e.tags?.building);
+   degraded=true;
+  }
+  if(!elements.some(e=>e.tags?.highway))throw Error('Aucune route dans cette zone : choisis une adresse proche d’une route ou agrandis la zone.');
+  choose({elements},placeName,bounds,place);
+  if(degraded)stat('Zone très dense : bâtiments différés pour garder le jeu fluide, '+map.edges.length.toLocaleString('fr-FR')+' segments chargés. Le streaming complétera en roulant.');
+ }catch(e){
+  const fallback=await restoreCachedMapNear(lat,lon);
+  if(fallback){
+   choose(fallback.data,fallback.name||placeName,fallback.bbox,place||fallback.place||null);
+   stat('Téléchargement impossible ('+e.message+') : territoire restauré depuis le cache local.');
+  }else{
+   stat('Chargement impossible ('+e.message+'). La carte actuelle est conservée ; réessaie plus tard ou importe un JSON Overpass.');
+  }
+ }finally{b.disabled=false}
+};
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+ try{
+  let f=$('file').files[0];if(!f)return;
+  if(f.size>35e6)throw Error('Fichier trop volumineux (35 Mo max)');
+  let raw=JSON.parse(await f.text());
+  choose(raw.data||raw,raw.name||f.name.replace(/\.json$/i,''),raw.bbox||null,raw.place||null);
+ }catch(e){stat('Import refusé : '+e.message)}
+};
+$('export').onclick=()=>{
+ let a=document.createElement('a');
+ let u=URL.createObjectURL(new Blob([JSON.stringify(loadedMap)],{type:'application/json'}));
+ a.href=u;a.download='overdrive-carte.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+};
+$('demo').onclick=()=>{
+ map=demo();resetStreaming(false);loadedMap=null;startPoint=null;pendingPlace=null;
+ clearMapCache();try{localStorage.removeItem('pau-overdrive-map')}catch{}
+ spawn();stat('Quartier fictif chargé.');$('export').disabled=true;drawPicker();
+};
+if($('real-pau')){
+ const realPauButton=$('real-pau');
+ realPauButton.textContent='Charger Pau réel · secteur Touyas';
+ realPauButton.onclick=async()=>{
+  stat('Chargement du réseau routier réel autour des Touyas…');
+  realPauButton.disabled=true;
+  try{pendingPlace=null;if(territoryConfig?.id!=='pau')await loadTerritoryConfig();await loadDefaultTerritory()}finally{if(realPauButton.isConnected)realPauButton.disabled=false}
+ };
+}
+$('back').onclick=()=>renderMenu();return}
 if(page==='settings'){d.innerHTML='<h2>Réglages</h2><div class="settings"><label>Ambiance<select id="weather"><option value="auto">Automatique (aléatoire)</option><option value="real">Météo réelle</option><option value="dry">Sec</option><option value="rain">Pluie</option></select></label><label>Caméra<select id="camera"><option value="oblique">Oblique 2,5D</option><option value="top">Vue aérienne</option><option value="close">Zoom rapproché</option><option value="rear">Vue arrière</option><option value="first">Vue cockpit</option></select></label><label>Son<select id="sound"><option value="on">Activé</option><option value="off">Désactivé</option></select></label></div><p>Clavier : flèches / ZQSD / WASD • espace : frein à main • Maj : boost • C : caméra • Échap : pause. Manette Xbox 360 / compatible : bouton Start pour afficher le menu.</p><div class="row"><button id="clear-cache">Vider le cache des données</button><button id="back">Retour</button></div>';for(let k of ['weather','camera']){$(k).value=save[k];$(k).onchange=()=>{save[k]=$(k).value;if(k==='weather'){weather=save.weather==='rain'?'rain':save.weather==='real'?(realWeather.rain?'rain':'dry'):'dry';if(save.weather==='real')refreshRealWeather()}persist()}}$('sound').value=save.sound?'on':'off';$('sound').onchange=()=>{save.sound=$('sound').value==='on';if(!save.sound){menuMusicEnabled=false;stopMenuMusic()}persist()};$('clear-cache').onclick=async()=>{const b=$('clear-cache');b.disabled=true;b.textContent='Vidage…';await clearPersistentCache();b.textContent='Cache vidé';setTimeout(()=>{if($('clear-cache')){$('clear-cache').disabled=false;$('clear-cache').textContent='Vider le cache des données'}},1800)};$('back').onclick=()=>renderMenu();return}
 if(page==='result'){d.innerHTML='<div class="small">RÉSULTAT</div><h2 style="font-size:35px">'+msg+'</h2><p>Crédits : '+save.cash+' € · distance cumulée : '+save.km.toFixed(1)+' km</p><div class="row"><button class="primary" id="retry">Rejouer</button><button id="back">Menu</button></div>';$('retry').onclick=()=>start(mode);$('back').onclick=()=>renderMenu();return}
 d.innerHTML='<div class="small">URBAN DRIVING / V1.1</div><h1>PAU <em>OVERDRIVE</em></h1><p>Une ville à explorer. Des défis de conduite. Une simulation arcade originale.</p><div class="row"><button class="primary" id="resume">'+(elapsed>0&&!ended?'Reprendre':'Démarrer · conduite libre')+'</button><button id="garage">Garage</button><button id="maps">Cartes</button><button id="settings">Réglages</button></div><div class="row"><button id="menu-music">'+(menuMusicEnabled?'♫ Musique : activée':'♫ Activer la musique')+'</button><span class="label">Funk original · ambiance 70s</span></div><div class="cards">'+modes.map(m=>'<button class="choice" data-mode="'+m[0]+'"><strong>'+m[1]+'</strong><span>'+m[2]+'</span></button>').join('')+'</div><div class="footer"><span id="map-load-status">'+(map.source==='demo'?'Carte fictive active · chargement de Pau en cours…':'Carte réelle : © OpenStreetMap contributors · ODbL')+'</span><br>Clavier, tactile ou manette • sauvegarde locale • '+save.cash+' € disponibles</div>';$('resume').onclick=()=>elapsed>0&&!ended?hide():start('free');$('garage').onclick=()=>renderMenu('garage');$('maps').onclick=()=>renderMenu('map');$('settings').onclick=()=>renderMenu('settings');$('menu-music').onclick=toggleMenuMusic;d.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>start(b.dataset.mode));if(menuMusicEnabled)startMenuMusic()}
@@ -841,7 +1130,7 @@ function beginDecorLoading(box){
  });
  return decorLoadPromise;
 }
-function activateDefaultTerritoryData(data,box,fromCache=false){const parsed=parseOSM(data,territoryConfig.displayName,box,{origin:{lat:territoryConfig.center.latitude,lon:territoryConfig.center.longitude}});if(parsed.edges.length<1000)throw Error('Réseau routier incomplet ('+parsed.edges.length+' segments)');pauRoadData=data;map=parsed;resetStreaming(false);loadedMap={territoryId:territoryConfig.id,name:territoryConfig.displayName,source:territoryConfig.sources?.roads||'OpenStreetMap',license:'ODbL 1.0',attribution:territoryConfig.attribution||'© OpenStreetMap contributors',data,bbox:box};startPoint=null;try{localStorage.setItem('pau-overdrive-map',JSON.stringify(loadedMap))}catch{}cacheMap(loadedMap).catch(()=>{});spawn();hud();minimap();const status=t=>{let e=$('map-load-status');if(e)e.textContent=t;let m=$('mapstatus');if(m)m.textContent=t};status((fromCache?'Carte Pau restaurée depuis le cache':'Pau réel chargé')+' · '+map.edges.length.toLocaleString('fr-FR')+' segments · bâtiments en attente');console.info('OVERDRIVE carte territoriale chargée',map.nodes.length,'nœuds',map.edges.length,'segments',fromCache?'(cache)':'(réseau)');beginDecorLoading(box);if(!$('overlay').hidden)renderMenu();return true}
+function activateDefaultTerritoryData(data,box,fromCache=false){const parsed=parseOSM(data,territoryConfig.displayName,box,{origin:{lat:territoryConfig.center.latitude,lon:territoryConfig.center.longitude}});if(parsed.edges.length<1000)throw Error('Réseau routier incomplet ('+parsed.edges.length+' segments)');pauRoadData=data;map=parsed;resetStreaming(false);loadedMap={territoryId:territoryConfig.id,name:territoryConfig.displayName,source:territoryConfig.sources?.roads||'OpenStreetMap',license:'ODbL 1.0',attribution:territoryConfig.attribution||'© OpenStreetMap contributors',data,bbox:box};startPoint=null;try{localStorage.setItem('pau-overdrive-map',JSON.stringify(loadedMap))}catch{}cacheMap(loadedMap).catch(()=>{});spawn();hud();minimap();const status=t=>{let e=$('map-load-status');if(e)e.textContent=t;let m=$('mapstatus');if(m)m.textContent=t};refreshRealWeather();status((fromCache?'Carte Pau restaurée depuis le cache':'Pau réel chargé')+' · '+map.edges.length.toLocaleString('fr-FR')+' segments · bâtiments en attente');console.info('OVERDRIVE carte territoriale chargée',map.nodes.length,'nœuds',map.edges.length,'segments',fromCache?'(cache)':'(réseau)');beginDecorLoading(box);if(!$('overlay').hidden)renderMenu();return true}
 async function loadDefaultTerritory(){const box=territoryBounds(),key=mapCacheKey({territoryId:territoryConfig.id,bbox:box}),status=t=>{let e=$('map-load-status');if(e)e.textContent=t;let m=$('mapstatus');if(m)m.textContent=t};let cached=null;try{cached=await restoreMapCache(key)}catch(error){console.warn('Lecture du cache cartographique impossible',error)}if(cached?.data&&Date.now()-(cached.cachedAt||0)<30*24*60*60*1000){status('Restauration de la carte depuis le cache local…');return activateDefaultTerritoryData(cached.data,box,true)}status('Chargement de la carte locale de '+territoryConfig.displayName+'…');try{const r=await fetch(territoryConfig.data.roads,{cache:'force-cache',headers:{Accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status+' lors du chargement du fichier cartographique');const data=await r.json();return activateDefaultTerritoryData(data,box,false)}catch(networkError){console.warn('Chargement réseau de la carte territoriale impossible',networkError);try{if(!cached?.data)cached=await restoreMapCache(key);if(!cached?.data)throw Error('Aucune carte correspondante dans le cache');return activateDefaultTerritoryData(cached.data,box,true)}catch(cacheError){status('Carte indisponible : '+networkError.message+' · cache : '+cacheError.message);console.error('Carte territoriale indisponible',cacheError);return false}}}
 async function fetchTerritoryBuildingData(box){const [s,w,n,e]=box,midLat=(s+n)/2,midLon=(w+e)/2,tiles=[[s,w,midLat,midLon],[s,midLon,midLat,e],[midLat,w,n,midLon],[midLat,midLon,n,e]],servers=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];let all=new Map();for(let ti=0;ti<tiles.length;ti++){const b=tiles[ti],query='[out:json][timeout:90];way[\"building\"]('+b.join(',')+');out body geom;';let lastError=null,done=false;for(let attempt=0;attempt<servers.length&&!done;attempt++){try{const url=servers[(ti+attempt)%servers.length]+'?data='+encodeURIComponent(query);const response=await fetch(url,{headers:{Accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const json=await response.json();if(!Array.isArray(json.elements))throw Error('Réponse OSM invalide');for(const way of json.elements)if((way.type==='node'&&way.tags?.natural==='tree')||(way.type==='way'&&Array.isArray(way.geometry)&&way.geometry.length>=2))all.set(way.type+way.id,way);done=true}catch(err){lastError=err}}if(!done)throw Error('Tuile '+(ti+1)+'/4 : '+(lastError?.message||'serveur indisponible'))}return{elements:[...all.values()],source:'Overpass API',license:'ODbL 1.0',attribution:'© OpenStreetMap contributors',bbox:box}}
 window.__pauBuildingDiag={stage:'initialisation',downloaded:0,ways:0,projected:0,added:0,gridCells:0,candidates:0,visible:0,error:'',origin:null};
