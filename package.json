@@ -2,7 +2,7 @@
   "name": "overdrive-desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "OVERDRIVE arcade driving game desktop prototype",
+  "description": "WORLD OVERDRIVE arcade driving game desktop prototype — Roule chez toi. Roule partout.",
   "main": "electron/main.cjs",
   "scripts": {
     "start": "electron .",
@@ -16,7 +16,7 @@
   },
   "build": {
     "appId": "fr.overdrive.game",
-    "productName": "OVERDRIVE",
+    "productName": "WORLD OVERDRIVE",
     "directories": {
       "output": "dist"
     },
@@ -40,6 +40,6 @@
       "target": ["dmg", "zip"],
       "category": "public.app-category.games"
     },
-    "artifactName": "OVERDRIVE-${version}-${os}-${arch}.${ext}"
+    "artifactName": "WORLD-OVERDRIVE-${version}-${os}-${arch}.${ext}"
   }
 }

@@ -1,12 +1,12 @@
-# OVERDRIVE — architecture cible et stratégie de migration
+# WORLD OVERDRIVE — architecture cible et stratégie de migration
 
-**Statut :** proposition d'architecture, décembre 2026  
-**Base technique auditée :** PAU OVERDRIVE, branche `main`  
+**Statut :** architecture cible, mise à jour le 24 décembre 2026 après livraison des lots adresse mondiale, streaming et choix du lieu simplifié  
+**Base technique auditée :** WORLD OVERDRIVE (anciennement PAU OVERDRIVE), branche `main`  
 **Principe :** faire évoluer le jeu existant sans interrompre la version Pau publiée ni imposer une réécriture immédiate.
 
 ## 1. Vision produit
 
-OVERDRIVE est destiné à devenir un jeu de conduite arcade multijoueur dont les territoires sont choisis par les joueurs.
+WORLD OVERDRIVE est destiné à devenir un jeu de conduite arcade multijoueur dont les territoires sont choisis par les joueurs.
 
 Chaque joueur doit pouvoir :
 - rechercher une ville, une commune, un quartier ou une adresse par son nom ;
@@ -14,7 +14,7 @@ Chaque joueur doit pouvoir :
 - charger les données géographiques de cette zone à la demande via Internet ;
 - rejoindre une session multijoueur utilisant exactement le même territoire et la même version de carte.
 
-Pau reste la carte de référence et la première carte de démonstration. Le nom commercial pourra évoluer séparément du nom actuel du dépôt.
+Pau reste le territoire d'origine et par défaut. Le jeu s'appelle désormais **WORLD OVERDRIVE** (« Roule chez toi. Roule partout. ») ; le dépôt GitHub conserve pour l'instant son nom historique PAU-OVERDRIVE, décision séparée.
 
 ## 2. Principes d'architecture
 
@@ -30,7 +30,7 @@ Pau reste la carte de référence et la première carte de démonstration. Le no
 ## 3. Architecture logique cible
 
 ```text
-OVERDRIVE
+WORLD OVERDRIVE
 ├── Clients
 │   ├── Web (prototype et accès navigateur)
 │   └── Desktop (Electron / Steam, cible PC)
@@ -60,10 +60,12 @@ Cette arborescence est une cible logique, pas une obligation de créer immédiat
 
 ### 4.1 Recherche par nom
 
-1. Le joueur saisit un nom de ville, code postal, quartier ou adresse.
-2. Le service de géocodage renvoie des résultats normalisés : libellé, coordonnées, type et emprise disponible.
-3. Le joueur choisit un résultat.
-4. Le client affiche cette zone sur la carte interactive.
+Parcours livré (décembre 2026), pensé mobile et minimal en taps :
+
+1. L'accueil affiche le lieu actuel et trois entrées : « Jouer à Pau », « Choisir une adresse », « Mes lieux » (favoris/récents relançables en un tap).
+2. Le joueur saisit une adresse ; Nominatim renvoie jusqu'à cinq résultats désambiguïsés (code postal, localité, pays, conduite à gauche le cas échéant).
+3. Toucher un résultat charge la zone (3 × 3 km par défaut, en kilomètres partout sur le globe, antiméridien géré) et démarre directement la partie, départ sur la route la plus proche de l'adresse, avec progression et annulation.
+4. L'ajustement fin (taille de zone, rectangle Leaflet, coordonnées, import/export) vit dans « Options avancées », repliées par défaut.
 
 ### 4.2 Sélection sur carte
 
@@ -73,7 +75,7 @@ Cette arborescence est une cible logique, pas une obligation de créer immédiat
 4. Le service contrôle la surface, la couverture et les limites techniques.
 5. Le jeu présente un aperçu et les informations de disponibilité avant génération.
 
-**Prototype front-end en cours :** recherche Nominatim, fond Leaflet/OpenStreetMap, rectangle de quartier repositionnable par clic et redimensionnable avec quatre poignées. Le chargement initial interroge Overpass avec plusieurs points d'accès de repli. La limite actuelle est volontairement bornée à une zone de quartier ; le prototype ne remplace pas encore un service cartographique de production, un cache tuilé CDN ou une vérification navigateur complète.
+**État livré :** recherche Nominatim désambiguïsée, fond Leaflet/OpenStreetMap dans les options avancées, chargement initial Overpass en quatre secteurs avec serveurs de repli, puis streaming de tuiles de 1 km autour du joueur. Cela ne remplace pas encore un service cartographique de production ni un cache tuilé CDN.
 
 Les deux parcours convergent vers le même objet de territoire. La recherche par nom n'est donc pas une voie technique distincte de la sélection manuelle.
 
@@ -156,7 +158,7 @@ Le serveur ne doit pas transmettre toutes les données cartographiques à chaque
 Le jeu utilise `localStorage` pour la progression et IndexedDB pour le cache cartographique. Depuis le lot de cache territorial, les cartes sont stockées sous une clé versionnée par identifiant de territoire et emprise géographique ; huit territoires récents sont conservés. Une carte Pau déjà mise en cache peut être restaurée si son fichier réseau est inaccessible. Le modèle cible doit encore distinguer :
 - sauvegarde locale de profil et préférences ;
 - progression synchronisée côté compte, si le joueur est connecté ;
-- cache de tuiles à terme, indexé par territoire, version et identifiant de tuile ;
+- cache de tuiles livré côté client : tuiles streamées persistées dans IndexedDB (expiration 14 jours, plafonds 120 tuiles / ~40 Mo), clé par emprise géographique ; favoris et récents persistés dans le même IndexedDB ;
 - cache HTTP avec durée de validité et contrôle d'intégrité.
 
 Le mode de fonctionnement visé est **connecté pour rechercher et télécharger les cartes**. Le cache permet de ne pas re-télécharger inutilement les tuiles déjà obtenues. Il ne faut pas promettre un mode hors ligne complet tant que les règles de cache, les sessions et les droits des fournisseurs n'ont pas été conçus et testés.
@@ -205,7 +207,7 @@ Les couches relief, bâtiments, végétation, orthophotographies et points d'int
 
 ### Lot 2 — Séparation du territoire Pau
 
-**Statut : implémenté dans la branche `refactor/territory-manifest-pau` (en attente de revue et fusion).**
+**Statut : implémenté et fusionné.**
 
 - Manifeste `data/territories/pau.json` : identifiant, emprise, centre, point de départ, fuseau horaire, sources, couches et chemins des ressources.
 - Le moteur lit l'emprise pour le graphe routier, les couches OSM/IGN/Enedis et les bâtiments ; météo et point de départ utilisent le centre/point de départ du manifeste.
@@ -215,16 +217,12 @@ Les couches relief, bâtiments, végétation, orthophotographies et points d'int
 - Cette étape ne propose pas encore de sélection d'une autre ville : elle prépare l'interface générique sans activer de territoire supplémentaire.
 
 ### Lot 3 — Sélection et chargement d'une zone
-- Ajouter la recherche par nom et la carte interactive.
-- Définir les limites de sélection et les contrôles de disponibilité.
-- Charger une zone OSM générique par service.
-- Tester Pau puis une seconde ville et une commune rurale.
+
+**Statut : implémenté et fusionné** (adresse mondiale, désambiguïsation, zone en km, antiméridien, fuseau horaire, favoris/récents, parcours simplifié en un tap). Reste à terme : un service cartographique de production plutôt que les services publics.
 
 ### Lot 4 — Tuilage et performances
-- Générer des tuiles versionnées.
-- Charger/décharger progressivement autour du joueur.
-- Mettre en place le cache par territoire/version/tuile.
-- Mesurer performances, latence et volume téléchargé.
+
+**Statut : streaming client implémenté et fusionné** (tuiles de 1 km anticipées selon la direction, fusion incrémentale, éviction lointaine, persistance IndexedDB). Restent à terme : tuiles versionnées côté serveur/CDN et mesures systématiques de latence/volume.
 
 ### Lot 5 — Prototype graphique PC
 - Évaluer Three.js par rapport au rendu Canvas existant.

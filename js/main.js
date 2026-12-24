@@ -2,9 +2,9 @@
 const $=id=>document.getElementById(id), cv=$('view'), ctx=cv.getContext('2d'), mini=$('mini'), mx=mini.getContext('2d');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y), TAU=Math.PI*2, lerp=(a,b,t)=>a+(b-a)*t, angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[],normalizeLon:v=>v,lonDelta:(a,b)=>a-b,boundsAroundKm:(lat,lon)=>[lat-.015,lon-.02,lat+.015,lon+.02],boundsSizeKm:()=>({widthKm:3,heightKm:3}),crossesAntimeridian:()=>false,splitBoundsForOverpass:b=>[b],parsePlaceResult:()=>null,placeKey:()=>'',upsertRecentPlace:(l,x)=>[x],toggleFavoritePlace:(l,x)=>[x],approxTimezoneForLon:()=>'Etc/GMT',tileCacheKey:b=>'tile:'+b.join(','),pruneTileEntries:()=>[]};
-let territoryConfig=null;let pendingCountryCode='';let pendingPlace=null;let territoryLocalHour=null,clockTerritoryId='';
+let territoryConfig=null;let pendingCountryCode='';let pendingPlace=null;let autoPlayPlace=null;let autoPlayPau=false;let territoryLocalHour=null,clockTerritoryId='';
 function territoryBounds(){const b=territoryConfig?.bounds;if(!b||![b.south,b.west,b.north,b.east].every(Number.isFinite)||b.south>=b.north||b.west>=b.east)throw Error('Manifeste territorial invalide : emprise absente ou incorrecte');return[b.south,b.west,b.north,b.east]}
-async function loadTerritoryConfig(){const response=await fetch('./data/territories/pau.json',{cache:'no-store',headers:{Accept:'application/json'}});if(!response.ok)throw Error('Manifeste territorial indisponible (HTTP '+response.status+')');const config=await response.json();if(config.schemaVersion!==1||!config.id||!config.displayName||!config.center||!Number.isFinite(config.center.latitude)||!Number.isFinite(config.center.longitude)||!config.spawn||!Number.isFinite(config.spawn.latitude)||!Number.isFinite(config.spawn.longitude)||!config.data?.roads||!config.data?.buildings)throw Error('Manifeste territorial incomplet');territoryConfig=config;territoryBounds();const lat=$('lat'),lon=$('lon'),load=$('load');if(lat)lat.value=String(config.center.latitude);if(lon)lon.value=String(config.center.longitude);if(load)load.textContent='Charger '+config.displayName;document.title=config.displayName+' — OVERDRIVE';const label=$('citylabel');if(label)label.textContent=config.displayName.toLocaleUpperCase('fr-FR');return config}let seed=71;function rand(){seed=(Math.imul(seed,1664525)+1013904223)|0;return (seed>>>0)/4294967296}function pick(a){return a[Math.floor(rand()*a.length)]}
+async function loadTerritoryConfig(){const response=await fetch('./data/territories/pau.json',{cache:'no-store',headers:{Accept:'application/json'}});if(!response.ok)throw Error('Manifeste territorial indisponible (HTTP '+response.status+')');const config=await response.json();if(config.schemaVersion!==1||!config.id||!config.displayName||!config.center||!Number.isFinite(config.center.latitude)||!Number.isFinite(config.center.longitude)||!config.spawn||!Number.isFinite(config.spawn.latitude)||!Number.isFinite(config.spawn.longitude)||!config.data?.roads||!config.data?.buildings)throw Error('Manifeste territorial incomplet');territoryConfig=config;territoryBounds();const lat=$('lat'),lon=$('lon'),load=$('load');if(lat)lat.value=String(config.center.latitude);if(lon)lon.value=String(config.center.longitude);document.title=config.displayName+' — WORLD OVERDRIVE';const label=$('citylabel');if(label)label.textContent=config.displayName.toLocaleUpperCase('fr-FR');return config}let seed=71;function rand(){seed=(Math.imul(seed,1664525)+1013904223)|0;return (seed>>>0)/4294967296}function pick(a){return a[Math.floor(rand()*a.length)]}
 const HAS_LOCAL_TERRITORY=true;
 const cars=[{name:'CLUB 90',color:'#f5c769',max:44,acc:15,turn:2.5,price:0},{name:'VOLT S',color:'#78ebce',max:53,acc:22,turn:2.65,price:450},{name:'RALLY X',color:'#ff795a',max:61,acc:25,turn:2.9,price:1000},{name:'NIGHT GT',color:'#b8a8ff',max:72,acc:31,turn:2.8,price:1800},{name:'POLICE GT',color:'#f0f3f5',max:62,acc:25,turn:2.75,price:2200,kind:'police'},{name:'POMPIERS 4x4',color:'#e84b3c',max:48,acc:19,turn:2.35,price:2600,kind:'fire'}];
 let save={cash:0,car:0,unlocked:[0],best:0,completed:0,km:0,sound:true,weather:'auto',camera:'oblique'};try{Object.assign(save,JSON.parse(localStorage.getItem('pau-overdrive-v1')||'{}'));}catch{}if(!Array.isArray(save.unlocked)||!cars[save.car]){save.unlocked=[0];save.car=0}function persist(){try{localStorage.setItem('pau-overdrive-v1',JSON.stringify(save))}catch{}}
@@ -643,21 +643,33 @@ function hide(){stopMenuMusic();if(ended){start(mode);return}$('overlay').hidden
 function start(m){mode=m;spawn();if(save.weather==='real')refreshRealWeather();hide();notify(modes.find(x=>x[0]===m)[1])}
 function renderMenu(page='home',msg=''){stopSiren();show();let d=$('dialog');if(page==='garage'){d.innerHTML='<h2>Garage</h2><p>Crédits : <b>'+save.cash+' €</b> • '+save.completed+' défis réussis</p><section class="showroom"><canvas id="garage-preview" width="720" height="340" aria-label="Aperçu 3D rotatif du véhicule sélectionné"></canvas><div class="showroom-caption"><strong id="preview-name"></strong><span>Fais glisser pour tourner le véhicule</span></div></section><div class="cards">'+cars.map((c,i)=>'<button class="choice '+(save.car===i?'active':'')+'" data-car="'+i+'"><div style="background:'+c.color+';width:65px;height:20px;border-radius:8px;margin-bottom:10px;border:2px solid #fff4"></div><strong>'+c.name+'</strong><span>'+Math.round(c.max*3.6)+' km/h · '+(save.unlocked.includes(i)?'Disponible':c.price+' €')+'</span></button>').join('')+'</div><button id="back">Retour</button>';const preview=$('garage-preview'),pctx=preview.getContext('2d');let yaw=-.55,drag=false,lastX=0;const spec=cars[save.car];$('preview-name').textContent=spec.name+(spec.kind==='police'?' · Gyrophares bleus':spec.kind==='fire'?' · Camion de secours':'');function drawPreview(){if($('garage-preview')!==preview)return;const w=preview.width,h=preview.height;pctx.clearRect(0,0,w,h);pctx.fillStyle='#0b1c22';pctx.fillRect(0,0,w,h);pctx.fillStyle='#17363a';pctx.beginPath();pctx.ellipse(w/2,h*.78,205,36,0,0,Math.PI*2);pctx.fill();const truck=spec.kind==='fire',L=truck?3.2:2.45,Wd=truck?1.3:1.15;const project3=(x,y,z)=>{const xx=x*Math.cos(yaw)+z*Math.sin(yaw),zz=-x*Math.sin(yaw)+z*Math.cos(yaw);return{x:w/2+xx*48,y:h*.68-y*43+zz*13}};const face=(pts,fill,stroke='#071318')=>{pctx.beginPath();pts.forEach((v,i)=>{const q=project3(...v);if(!i)pctx.moveTo(q.x,q.y);else pctx.lineTo(q.x,q.y)});pctx.closePath();pctx.fillStyle=fill;pctx.fill();pctx.strokeStyle=stroke;pctx.lineWidth=3;pctx.stroke()};const box=(x0,x1,y0,y1,z0,z1,fill)=>{face([[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0]],fill);face([[x1,y0,z0],[x1,y0,z1],[x1,y1,z1],[x1,y1,z0]],shade(fill,.78));face([[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]],shade(fill,1.12))};const shade=(hex,k)=>{let n=parseInt(hex.slice(1),16),r=Math.min(255,((n>>16)&255)*k),g=Math.min(255,((n>>8)&255)*k),b=Math.min(255,(n&255)*k);return 'rgb('+r+','+g+','+b+')'};box(-Wd, Wd,.35,.95,-L,L,spec.color);if(truck){box(-.98,.98,.85,1.9,-2.55,-.15,'#d94335');box(-.78,.78,.95,1.62,1.25,2.7,'#f1eee3');box(-.82,.82,1.05,1.42,2.71,2.73,'#83b9c3')}else{box(-.82,.82,.9,1.65,.15,1.65,spec.kind==='police'?'#f0f4f7':'#45636a');if(spec.kind==='police'){box(-1.17,1.17,.75,.9,-1.7,1.7,'#2057a5');box(-.78,.78,1.67,1.76,-.25,.25,'#253f63')}}for(const x of [-1,1])for(const z of [-L*.62,L*.62]){const q=project3(x*Wd,.38,z);pctx.fillStyle='#11191d';pctx.beginPath();pctx.ellipse(q.x,q.y,18,27,.12,0,Math.PI*2);pctx.fill();pctx.strokeStyle='#9eafb1';pctx.lineWidth=5;pctx.stroke()}if(spec.kind==='police'||spec.kind==='fire'){const q=project3(0,2.0,0);pctx.fillStyle=Math.floor(performance.now()/220)%2?'#f04c48':'#428cff';pctx.shadowBlur=22;pctx.shadowColor=pctx.fillStyle;pctx.fillRect(q.x-30,q.y-7,60,14);pctx.shadowBlur=0}if(spec.kind==='fire'){const q=project3(0,1.5,-1.1);pctx.fillStyle='#f0c64a';pctx.fillRect(q.x-55,q.y-4,110,8)}if(!drag)yaw+=.004;requestAnimationFrame(drawPreview)}preview.onpointerdown=e=>{drag=true;lastX=e.clientX;preview.setPointerCapture(e.pointerId)};preview.onpointermove=e=>{if(drag){yaw+=(e.clientX-lastX)*.012;lastX=e.clientX}};preview.onpointerup=preview.onpointercancel=()=>{drag=false};drawPreview();d.querySelectorAll('[data-car]').forEach(b=>b.onclick=()=>{let i=+b.dataset.car;if(!save.unlocked.includes(i)){if(save.cash<cars[i].price){notify('Crédits insuffisants');return}save.cash-=cars[i].price;save.unlocked.push(i)}save.car=i;persist();renderMenu('garage')});$('back').onclick=()=>renderMenu();return}
 if(page==='map'){
-d.innerHTML='<h2>Carte du monde</h2><p>Choisis n’importe quelle adresse dans le monde : le réseau routier OpenStreetMap autour du point sera chargé, puis le streaming de tuiles prolongera la carte au fil de la conduite. Pau reste le territoire par défaut.</p>'
-+'<div class="row"><input id="place" placeholder="Adresse, ville ou lieu — ex. 10 Downing Street, London" aria-label="Adresse"><button class="primary" id="search">Rechercher</button></div>'
-+'<div id="place-results" class="cards" style="margin:10px 0"></div>'
+d.innerHTML='<h2>Où veux-tu jouer ?</h2>'
++'<div class="place-current">📍 Lieu actuel : <b>'+escapeHTML(territoryConfig?.displayName||map.name)+'</b></div>'
++'<div class="place-actions"><button class="big primary" id="play-pau">▶ Jouer à Pau<span>Le territoire par défaut, prêt tout de suite</span></button><button class="big" id="play-current">▶ Continuer ici<span>'+escapeHTML(territoryConfig?.displayName||map.name)+'</span></button></div>'
++'<p><strong>Ou tape une adresse, n’importe où dans le monde :</strong></p>'
++'<div class="search-row"><input id="place" placeholder="Adresse, ville ou lieu — ex. Tokyo, rue de la Paix…" aria-label="Adresse" enterkeyhint="search" autocomplete="off"><button class="primary" id="search">Chercher</button></div>'
++'<div id="place-results" style="margin:10px 0"></div>'
++'<div id="loading-box" hidden><div class="load-progress"><i id="load-bar"></i></div><div class="row"><span id="loading-label" class="label">Chargement…</span><button id="cancel-load">Annuler</button></div></div>'
++'<p id="mapstatus" role="status" class="label">Touche un résultat ou un lieu ci-dessous : la partie démarre directement.</p>'
 +'<div id="place-lists"></div>'
-+'<div class="row" style="margin-top:10px"><label class="label">Zone initiale <select id="zone-size" aria-label="Taille de la zone en kilomètres"><option value="2">2 × 2 km</option><option value="3" selected>3 × 3 km</option><option value="4">4 × 4 km</option><option value="6">6 × 6 km</option></select></label><input id="lat" value="" aria-label="Latitude"><input id="lon" value="" aria-label="Longitude"><button id="load">Charger le territoire</button></div>'
-+'<p class="small">Zone de jeu en kilomètres, identique partout sur le globe : déplace les quatre poignées pour l’ajuster, clique sur la carte pour la recentrer. Le départ se fera sur la route la plus proche de l’adresse.</p>'
++'<details class="advanced" id="advanced"><summary>⚙️ Options avancées</summary>'
++'<p class="small">Taille de la zone, ajustement sur la carte, coordonnées, import/export : seulement si tu veux régler finement.</p>'
++'<div class="row" style="margin-top:10px"><label class="label">Zone initiale <select id="zone-size" aria-label="Taille de la zone en kilomètres"><option value="2">2 × 2 km</option><option value="3" selected>3 × 3 km</option><option value="4">4 × 4 km</option><option value="6">6 × 6 km</option></select></label><input id="lat" value="" aria-label="Latitude" placeholder="Latitude"><input id="lon" value="" aria-label="Longitude" placeholder="Longitude"><button id="load">Charger cette zone</button></div>'
++'<p class="small">Déplace les quatre poignées pour ajuster la zone, clique sur la carte pour la recentrer. Le départ se fera sur la route la plus proche de l’adresse.</p>'
 +'<div id="territory-map" role="application" aria-label="Carte interactive de sélection du quartier"></div>'
-+'<p id="mapstatus" role="status" class="label">Carte actuelle : '+escapeHTML(map.name)+' • '+map.edges.length+' segments • '+map.buildings.length+' bâtiments</p>'
 +'<div class="row"><button id="load-buildings">Charger / actualiser les bâtiments OSM</button></div>'
 +'<p><strong>Point de départ</strong> — par défaut sur la route la plus proche de l’adresse choisie, ou clique sur une route de l’aperçu pour le déplacer.</p>'
 +'<canvas id="startmap" width="720" height="360" style="width:100%;height:auto;max-height:42vh;background:#102626;border:1px solid #496069;border-radius:9px;touch-action:pan-y"></canvas>'
 +'<div class="row"><button id="auto-start">Départ automatique</button><button id="start-here" class="primary" disabled>Démarrer depuis ce point</button><span id="startstatus" class="label">Départ automatique</span></div>'
 +'<div class="row"><button id="import">Importer JSON Overpass</button><input id="file" type="file" accept=".json,application/json" hidden><button id="export" '+(loadedMap?'':'disabled')+'>Exporter la carte</button><button id="demo">Quartier fictif</button>'+(HAS_LOCAL_TERRITORY?'<button id="real-pau">Pau réel (carte locale)</button>':'')+'</div>'
-+'<p class="footer">Données de carte : <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL)</a>, recherche Nominatim. Sens uniques et côté de conduite du pays sont pris en compte pour le trafic ; le reste de la simulation est arcade.</p><button id="back">Retour</button>';
-const stat=s=>$('mapstatus').textContent=s;
++'</details>'
++'<p class="footer">Données de carte : <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL)</a>, recherche Nominatim.</p><button id="back">← Retour</button>';
+const stat=s=>{const el=$('mapstatus');if(el)el.textContent=s;const l=$('loading-label');if(l&&!$('loading-box')?.hidden)l.textContent=s};
+let loadAbort=null;
+function setProgress(pct,label){const box=$('loading-box'),bar=$('load-bar');if(!box)return;box.hidden=pct==null;if(bar)bar.style.width=(pct||0)+'%';if(label)stat(label)}
+async function fetchCancellable(url,ms,options={}){loadAbort=new AbortController();const timer=setTimeout(()=>loadAbort.abort(),ms);try{return await fetch(url,{...options,signal:loadAbort.signal})}finally{clearTimeout(timer)}}
+$('cancel-load').onclick=()=>{if(loadAbort)loadAbort.abort();setProgress(null);stat('Chargement annulé. La carte actuelle est conservée.')};
+$('advanced').addEventListener('toggle',e=>{if(e.target.open){if(!territoryLeaflet)initTerritoryPicker();else setTimeout(()=>territoryLeaflet.invalidateSize(),60)}});
 let territoryLeaflet=null,territoryRect=null,territoryHandles=[],territorySelection=null,addressMarker=null;
 let places={recent:[],favorites:[]};
 const zoneKm=()=>Number($('zone-size')?.value)||3;
@@ -720,20 +732,20 @@ function selectPlace(place){
  pendingPlace=place;pendingCountryCode=place.countryCode||'';
  $('place').value=place.label;$('lat').value=String(place.lat);$('lon').value=String(place.lon);
  const b=setTerritorySelectionAround(place.lat,place.lon,zoneKm());
- stat(place.label+' — zone '+zoneLabel(b)+'. Clique sur « Charger le territoire », le départ sera sur la route la plus proche de l’adresse.');
+ stat('📍 '+place.label+' — chargement et départ sur la route la plus proche…');
  renderPlaces();
 }
 function placeButtons(list,kind){
- return list.map((place,i)=>'<div class="row" style="margin:4px 0"><button class="choice" style="flex:1" data-place-'+kind+'="'+i+'"><strong>'+escapeHTML(World.truncateLabel(place.label,64))+'</strong><span>'+escapeHTML(place.detail||'')+'</span></button><button data-fav-'+kind+'="'+i+'" aria-label="Basculer en favori">'+(places.favorites.some(p=>World.placeKey(p)===World.placeKey(place))?'★':'☆')+'</button></div>').join('');
+ return list.map((place,i)=>'<div class="row" style="margin:4px 0;flex-wrap:nowrap"><button class="result" style="flex:1" data-place-'+kind+'="'+i+'">▶ '+escapeHTML(World.truncateLabel(place.label,64))+'<span>'+escapeHTML(place.detail||'')+'</span></button><button data-fav-'+kind+'="'+i+'" aria-label="Basculer en favori" style="min-width:52px;font-size:20px">'+(places.favorites.some(p=>World.placeKey(p)===World.placeKey(place))?'★':'☆')+'</button></div>').join('');
 }
 function renderPlaces(){
  const host=$('place-lists');if(!host)return;
  let html='';
- if(places.favorites.length)html+='<p class="small">FAVORIS</p>'+placeButtons(places.favorites,'favorites');
- if(places.recent.length)html+='<p class="small">RÉCENTS</p>'+placeButtons(places.recent,'recent');
+ if(places.favorites.length)html+='<p><strong>⭐ Mes favoris</strong> <span class="label">— touche pour jouer</span></p>'+placeButtons(places.favorites,'favorites');
+ if(places.recent.length)html+='<p><strong>🕘 Récents</strong> <span class="label">— touche pour rejouer</span></p>'+placeButtons(places.recent,'recent');
  host.innerHTML=html;
  for(const kind of ['favorites','recent']){
-  host.querySelectorAll('[data-place-'+kind+']').forEach(btn=>btn.onclick=()=>selectPlace(places[kind][Number(btn.dataset['place'+kind[0].toUpperCase()+kind.slice(1)])]));
+  host.querySelectorAll('[data-place-'+kind+']').forEach(btn=>btn.onclick=()=>playPlace(places[kind][Number(btn.dataset['place'+kind[0].toUpperCase()+kind.slice(1)])]));
   host.querySelectorAll('[data-fav-'+kind+']').forEach(btn=>btn.onclick=async()=>{
    const place=places[kind][Number(btn.dataset['fav'+kind[0].toUpperCase()+kind.slice(1)])];
    places.favorites=World.toggleFavoritePlace(places.favorites,place);
@@ -810,7 +822,7 @@ const choose=(raw,name,bbox=null,place=null)=>{
  $('startstatus').textContent=place?'Départ automatique : adresse choisie':'Départ automatique : centre de la carte';
  drawPicker();
 };
-drawPicker();initTerritoryPicker();
+drawPicker();
 if(pendingPlace)selectPlace(pendingPlace);
 $('load-buildings').onclick=async()=>{
  let b=$('load-buildings');b.disabled=true;stat('Chargement des bâtiments OpenStreetMap…');
@@ -820,28 +832,28 @@ $('load-buildings').onclick=async()=>{
   drawPicker();
  }finally{b.disabled=false}
 };
+$('place').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('search').click()}});
 $('search').onclick=async()=>{
  const query=$('place').value.trim();
  if(!query){stat('Saisis une adresse, une ville ou un lieu.');return}
  if(query.toLowerCase()==='pau'||query.toLowerCase()==='pau, france'){
   const c=territoryConfig?.id==='pau'?territoryConfig.center:{latitude:43.33028,longitude:-0.32726};
-  selectPlace({label:'Pau, France',detail:'64000 · Pau · France',lat:c.latitude,lon:c.longitude,countryCode:'FR',country:'France',postcode:'64000',locality:'Pau'});
-  return;
+  playPau();return;
  }
- let b=$('search');b.disabled=true;stat('Recherche de l’adresse…');
+ let b=$('search');b.disabled=true;setProgress(15,'🔎 Recherche de l’adresse…');
  try{
   const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&addressdetails=1&q='+encodeURIComponent(query);
-  const r=await fetch(u,{signal:AbortSignal.timeout(15000),headers:{Accept:'application/json'}});
+  const r=await fetchCancellable(u,15000,{headers:{Accept:'application/json'}});
   if(!r.ok)throw Error('Service indisponible');
   const results=(await r.json()).map(World.parsePlaceResult).filter(Boolean);
   if(!results.length)throw Error('Adresse introuvable');
   const host=$('place-results');
-  host.innerHTML=results.map((place,i)=>'<button class="choice" data-result="'+i+'"><strong>'+escapeHTML(World.truncateLabel(place.label,72))+'</strong><span>'+escapeHTML(place.detail||place.country||'')+(World.drivingSideForCountry(place.countryCode)==='left'?' · conduite à gauche':'')+'</span></button>').join('');
-  host.querySelectorAll('[data-result]').forEach(btn=>btn.onclick=()=>{selectPlace(results[Number(btn.dataset.result)]);host.innerHTML=''});
-  if(results.length===1){selectPlace(results[0]);host.innerHTML=''}
-  else stat(results.length+' résultats : choisis la bonne adresse.');
+  setProgress(null);
+  host.innerHTML='<p><strong>Touche le bon lieu pour jouer directement :</strong></p>'+results.map((place,i)=>'<button class="result" data-result="'+i+'">▶ '+escapeHTML(World.truncateLabel(place.label,72))+'<span>'+escapeHTML(place.detail||place.country||'')+(World.drivingSideForCountry(place.countryCode)==='left'?' · conduite à gauche':'')+'</span></button>').join('');
+  host.querySelectorAll('[data-result]').forEach(btn=>btn.onclick=()=>playPlace(results[Number(btn.dataset.result)]));
+  stat(results.length===1?'Un seul résultat : touche-le pour jouer.':results.length+' résultats : touche le bon lieu.');
  }catch(e){
-  stat('Recherche indisponible ('+e.message+') : saisis les coordonnées ou importe un JSON.');
+  setProgress(null);stat(e.name==='AbortError'?'Recherche annulée.':'😕 Adresse introuvable ou service indisponible. Vérifie l’orthographe, ajoute la ville ou le pays, puis réessaie.');
  }finally{b.disabled=false}
 };
 async function restoreCachedMapNear(lat,lon){
@@ -859,12 +871,36 @@ async function restoreCachedMapNear(lat,lon){
   }finally{db.close()}
  }catch{return null}
 }
-$('load').onclick=async()=>{
+async function playPlace(place){
+ selectPlace(place);
+ $('place-results').innerHTML='';
+ const ok=await loadTerritory(true);
+ if(!ok){
+  const host=$('place-results');
+  host.innerHTML='<button class="result" id="retry-place">↻ Réessayer de jouer ici<span>'+escapeHTML(World.truncateLabel(place.label,64))+'</span></button><button class="result" id="fallback-pau">▶ Jouer à Pau à la place<span>Territoire par défaut, prêt tout de suite</span></button>';
+  $('retry-place').onclick=()=>playPlace(place);
+  $('fallback-pau').onclick=()=>playPau();
+ }
+}
+async function playPau(){
+ pendingPlace=null;
+ if(territoryConfig?.id==='pau'&&map.source!=='demo'){start('free');return}
+ setProgress(30,'Chargement de Pau…');
+ try{
+  if(territoryConfig?.id!=='pau')await loadTerritoryConfig();
+  const ok=await loadDefaultTerritory();
+  setProgress(null);
+  if(ok)start('free');else stat('😕 Pau n’a pas pu être chargé. Vérifie ta connexion puis réessaie.');
+ }catch(e){setProgress(null);stat('😕 Pau n’a pas pu être chargé ('+e.message+'). Réessaie dans un instant.')}
+}
+$('play-pau').onclick=()=>playPau();
+$('play-current').onclick=()=>start('free');
+async function loadTerritory(autoStart=false){
  let lat=Number($('lat').value),lon=Number($('lon').value);
- if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85||Math.abs(lon)>180){stat('Coordonnées invalides');return}
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85||Math.abs(lon)>180){stat('Coordonnées invalides : vérifie latitude et longitude dans les options avancées.');return false}
  let bounds=territorySelection||World.boundsAroundKm(lat,lon,zoneKm());
  const size=World.boundsSizeKm(bounds);
- if(size.widthKm>6.5||size.heightKm>6.5){stat('Zone trop grande ('+zoneLabel(bounds)+') : limite à environ 6,5 km de côté, le streaming prendra le relais.');return}
+ if(size.widthKm>6.5||size.heightKm>6.5){stat('Zone trop grande ('+zoneLabel(bounds)+') : limite à environ 6,5 km de côté, le streaming prendra le relais.');return false}
  let b=$('load');b.disabled=true;
  const place=(pendingPlace&&Math.abs(pendingPlace.lat-lat)<1e-6&&Math.abs(World.lonDelta(pendingPlace.lon,lon))<1e-6)?pendingPlace:null;
  const placeName=place?World.truncateLabel(place.label,48):($('place').value.trim()||'Zone sélectionnée');
@@ -872,14 +908,13 @@ $('load').onclick=async()=>{
  const cacheTerritoryId='custom-'+Math.round(centerLat*1000)+'-'+Math.round(centerLon*1000);
  const cacheKey=mapCacheKey({territoryId:cacheTerritoryId,bbox:bounds});
  try{
-  stat('Vérification du cache cartographique…');
+  setProgress(10,'Préparation de la carte…');
   const cached=await restoreMapCache(cacheKey);
   if(cached?.data){
    choose(cached.data,cached.name||placeName,bounds,place||cached.place||null);
-   stat('Territoire restauré depuis le cache : '+map.edges.length.toLocaleString('fr-FR')+' segments et '+map.buildings.length.toLocaleString('fr-FR')+' bâtiments.');
-   return;
+   setProgress(null);stat('✅ Prêt ! Carte restaurée depuis le cache.');if(autoStart)start('free');return true;
   }
-  stat('Téléchargement de la zone ('+zoneLabel(bounds)+') en quatre secteurs…');
+  setProgress(20,'Téléchargement de la carte autour de l’adresse…');
   const [south,west,north,east]=bounds,midLat=(south+north)/2,midLon=(west+east)/2;
   const sectors=[[south,west,midLat,midLon],[south,midLon,midLat,east],[midLat,west,north,midLon],[midLat,midLon,north,east]];
   const servers=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
@@ -894,7 +929,7 @@ $('load').onclick=async()=>{
    for(let attempt=0;attempt<servers.length;attempt++){
     const server=servers[(index+attempt)%servers.length];
     try{
-     const response=await fetch(server+'?data='+encodeURIComponent(query),{signal:AbortSignal.timeout(90000),headers:{Accept:'application/json'}});
+     const response=await fetchCancellable(server+'?data='+encodeURIComponent(query),90000,{headers:{Accept:'application/json'}});
      if(!response.ok)throw Error('HTTP '+response.status);
      const json=await response.json();
      if(!Array.isArray(json.elements))throw Error('Réponse OSM invalide');
@@ -903,7 +938,7 @@ $('load').onclick=async()=>{
    }
    if(!payload)throw Error('Secteur '+(index+1)+'/4 indisponible : '+(lastError?.message||'serveurs Overpass indisponibles'));
    for(const element of payload.elements)collected.set(element.type+':'+element.id,element);
-   stat('Secteur '+(index+1)+'/4 téléchargé · '+collected.size.toLocaleString('fr-FR')+' objets uniques…');
+   setProgress(20+Math.round((index+1)/sectors.length*70),'Téléchargement de la carte… '+(index+1)+'/'+sectors.length);
   }
   let elements=[...collected.values()];
   if(!elements.length)throw Error('Aucune donnée cartographique retournée');
@@ -914,17 +949,18 @@ $('load').onclick=async()=>{
   }
   if(!elements.some(e=>e.tags?.highway))throw Error('Aucune route dans cette zone : choisis une adresse proche d’une route ou agrandis la zone.');
   choose({elements},placeName,bounds,place);
-  if(degraded)stat('Zone très dense : bâtiments différés pour garder le jeu fluide, '+map.edges.length.toLocaleString('fr-FR')+' segments chargés. Le streaming complétera en roulant.');
+  setProgress(null);if(degraded)stat('✅ Prêt ! Zone très dense : bâtiments différés pour garder le jeu fluide, le streaming complétera en roulant.');else stat('✅ Prêt ! Bonne route.');if(autoStart)start('free');return true;
  }catch(e){
   const fallback=await restoreCachedMapNear(lat,lon);
   if(fallback){
    choose(fallback.data,fallback.name||placeName,fallback.bbox,place||fallback.place||null);
-   stat('Téléchargement impossible ('+e.message+') : territoire restauré depuis le cache local.');
+   setProgress(null);stat('✅ Prêt ! Réseau indisponible, carte restaurée depuis le cache local.');if(autoStart)start('free');return true;
   }else{
-   stat('Chargement impossible ('+e.message+'). La carte actuelle est conservée ; réessaie plus tard ou importe un JSON Overpass.');
+   setProgress(null);stat(e.name==='AbortError'?'Chargement annulé. La carte actuelle est conservée.':'😕 Impossible de charger cette adresse ('+e.message+'). La carte actuelle est conservée : réessaie, ou joue à Pau.');return false;
   }
  }finally{b.disabled=false}
-};
+}
+$('load').onclick=()=>loadTerritory(false);
 $('import').onclick=()=>$('file').click();
 $('file').onchange=async()=>{
  try{
@@ -953,10 +989,41 @@ if($('real-pau')){
   try{pendingPlace=null;if(territoryConfig?.id!=='pau')await loadTerritoryConfig();await loadDefaultTerritory()}finally{if(realPauButton.isConnected)realPauButton.disabled=false}
  };
 }
-$('back').onclick=()=>renderMenu();return}
+$('back').onclick=()=>renderMenu();
+if(autoPlayPlace){const pl=autoPlayPlace;autoPlayPlace=null;playPlace(pl)}
+else if(autoPlayPau){autoPlayPau=false;playPau()}
+return}
 if(page==='settings'){d.innerHTML='<h2>Réglages</h2><div class="settings"><label>Ambiance<select id="weather"><option value="auto">Automatique (aléatoire)</option><option value="real">Météo réelle</option><option value="dry">Sec</option><option value="rain">Pluie</option></select></label><label>Caméra<select id="camera"><option value="oblique">Oblique 2,5D</option><option value="top">Vue aérienne</option><option value="close">Zoom rapproché</option><option value="rear">Vue arrière</option><option value="first">Vue cockpit</option></select></label><label>Son<select id="sound"><option value="on">Activé</option><option value="off">Désactivé</option></select></label></div><p>Clavier : flèches / ZQSD / WASD • espace : frein à main • Maj : boost • C : caméra • Échap : pause. Manette Xbox 360 / compatible : bouton Start pour afficher le menu.</p><div class="row"><button id="clear-cache">Vider le cache des données</button><button id="back">Retour</button></div>';for(let k of ['weather','camera']){$(k).value=save[k];$(k).onchange=()=>{save[k]=$(k).value;if(k==='weather'){weather=save.weather==='rain'?'rain':save.weather==='real'?(realWeather.rain?'rain':'dry'):'dry';if(save.weather==='real')refreshRealWeather()}persist()}}$('sound').value=save.sound?'on':'off';$('sound').onchange=()=>{save.sound=$('sound').value==='on';if(!save.sound){menuMusicEnabled=false;stopMenuMusic()}persist()};$('clear-cache').onclick=async()=>{const b=$('clear-cache');b.disabled=true;b.textContent='Vidage…';await clearPersistentCache();b.textContent='Cache vidé';setTimeout(()=>{if($('clear-cache')){$('clear-cache').disabled=false;$('clear-cache').textContent='Vider le cache des données'}},1800)};$('back').onclick=()=>renderMenu();return}
 if(page==='result'){d.innerHTML='<div class="small">RÉSULTAT</div><h2 style="font-size:35px">'+msg+'</h2><p>Crédits : '+save.cash+' € · distance cumulée : '+save.km.toFixed(1)+' km</p><div class="row"><button class="primary" id="retry">Rejouer</button><button id="back">Menu</button></div>';$('retry').onclick=()=>start(mode);$('back').onclick=()=>renderMenu();return}
-d.innerHTML='<div class="small">URBAN DRIVING / V1.1</div><h1>PAU <em>OVERDRIVE</em></h1><p>Une ville à explorer. Des défis de conduite. Une simulation arcade originale.</p><div class="row"><button class="primary" id="resume">'+(elapsed>0&&!ended?'Reprendre':'Démarrer · conduite libre')+'</button><button id="garage">Garage</button><button id="maps">Cartes</button><button id="settings">Réglages</button></div><div class="row"><button id="menu-music">'+(menuMusicEnabled?'♫ Musique : activée':'♫ Activer la musique')+'</button><span class="label">Funk original · ambiance 70s</span></div><div class="cards">'+modes.map(m=>'<button class="choice" data-mode="'+m[0]+'"><strong>'+m[1]+'</strong><span>'+m[2]+'</span></button>').join('')+'</div><div class="footer"><span id="map-load-status">'+(map.source==='demo'?'Carte fictive active · chargement de Pau en cours…':'Carte réelle : © OpenStreetMap contributors · ODbL')+'</span><br>Clavier, tactile ou manette • sauvegarde locale • '+save.cash+' € disponibles</div>';$('resume').onclick=()=>elapsed>0&&!ended?hide():start('free');$('garage').onclick=()=>renderMenu('garage');$('maps').onclick=()=>renderMenu('map');$('settings').onclick=()=>renderMenu('settings');$('menu-music').onclick=toggleMenuMusic;d.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>start(b.dataset.mode));if(menuMusicEnabled)startMenuMusic()}
+const currentPlace=territoryConfig?.displayName||map.name;
+d.innerHTML='<div class="small">URBAN DRIVING / V1.1</div><h1>WORLD <em>OVERDRIVE</em></h1><p><strong>Roule chez toi. Roule partout.</strong></p>'
++'<div class="place-current">📍 Tu joues à : <b>'+escapeHTML(currentPlace)+'</b></div>'
++'<div class="place-actions"><button class="big primary" id="home-pau">▶ Jouer à Pau<span>Prêt tout de suite</span></button><button class="big" id="home-address">🔎 Choisir une adresse<span>N’importe où dans le monde</span></button><button class="big" id="home-places">⭐ Mes lieux<span>Favoris et récents, en un tap</span></button></div>'
++'<div id="home-place-list"></div>'
++'<div class="row"><button class="primary" id="resume">'+(elapsed>0&&!ended?'Reprendre la partie':'Démarrer ici · conduite libre')+'</button><button id="garage">Garage</button><button id="settings">Réglages</button><button id="menu-music">'+(menuMusicEnabled?'♫ Musique : activée':'♫ Activer la musique')+'</button></div>'
++'<p><strong>Modes de jeu</strong> <span class="label">— sur le lieu actuel</span></p>'
++'<div class="cards">'+modes.map(m=>'<button class="choice" data-mode="'+m[0]+'"><strong>'+m[1]+'</strong><span>'+m[2]+'</span></button>').join('')+'</div>'
++'<div class="footer"><span id="map-load-status">'+(map.source==='demo'?'Carte fictive active · chargement de Pau en cours…':'Carte réelle : © OpenStreetMap contributors · ODbL')+'</span><br>Clavier, tactile ou manette • sauvegarde locale • '+save.cash+' € disponibles</div>';
+$('resume').onclick=()=>elapsed>0&&!ended?hide():start('free');
+$('garage').onclick=()=>renderMenu('garage');
+$('settings').onclick=()=>renderMenu('settings');
+$('menu-music').onclick=toggleMenuMusic;
+$('home-address').onclick=()=>{renderMenu('map');setTimeout(()=>$('place')?.focus(),80)};
+$('home-places').onclick=()=>{renderMenu('map');setTimeout(()=>$('place-lists')?.scrollIntoView({behavior:'smooth',block:'start'}),80)};
+$('home-pau').onclick=async()=>{
+ if(territoryConfig?.id==='pau'&&map.source!=='demo'){start('free');return}
+ autoPlayPau=true;renderMenu('map');
+};
+loadPlaces().then(loaded=>{
+ const host=$('home-place-list');if(!host)return;
+ const seen=new Set(),list=[];
+ for(const pl of [...loaded.favorites,...loaded.recent]){const k=World.placeKey(pl);if(seen.has(k))continue;seen.add(k);list.push(pl);if(list.length>=4)break}
+ if(!list.length)return;
+ host.innerHTML='<p class="label">Rejouer en un tap :</p>'+list.map((pl,i)=>'<button class="result" data-home-place="'+i+'">▶ '+escapeHTML(World.truncateLabel(pl.label,64))+'<span>'+escapeHTML(pl.detail||'')+'</span></button>').join('');
+ host.querySelectorAll('[data-home-place]').forEach(btn=>btn.onclick=()=>{autoPlayPlace=list[Number(btn.dataset.homePlace)];renderMenu('map')});
+});
+d.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>start(b.dataset.mode));
+if(menuMusicEnabled)startMenuMusic()}
 const keyMap={ArrowUp:'up',z:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',q:'left',a:'left',ArrowRight:'right',d:'right',' ':'hand',Shift:'boost'};addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;let k=keyMap[e.key]||keyMap[e.key.toLowerCase()];if(k){e.preventDefault();keys[k]=true}if(!e.repeat&&e.key==='Escape'){running?renderMenu():hide()}if(!e.repeat&&e.key.toLowerCase()==='c'){save.camera=({oblique:'top',top:'close',close:'first',first:'rear',rear:'oblique'})[save.camera]||'oblique';persist()}});addEventListener('keyup',e=>{let k=keyMap[e.key]||keyMap[e.key.toLowerCase()];if(k)keys[k]=false});const resetTouch=()=>{touchSteer=0;touchThrottle=0;let knob=$('stick-knob'),throttle=$('throttle-knob');if(knob)knob.style.transform='translate(-50%,-50%)';if(throttle)throttle.style.transform='translate(-50%,-50%)'};addEventListener('blur',()=>{keys={};resetTouch()});document.addEventListener('visibilitychange',()=>{keys={};resetTouch();if(document.hidden&&running)renderMenu()});document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys[k]=true});for(let ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,()=>keys[k]=false)});const bindVirtualStick=(id,knobId,axis)=>{const el=$(id),knob=$(knobId);if(!el||!knob)return;let pointer=null;const move=e=>{const r=el.getBoundingClientRect(),nx=clamp((e.clientX-r.left-r.width/2)/(r.width*.34),-1,1),ny=clamp((r.top+r.height/2-e.clientY)/(r.height*.34),-1,1);if(axis==='x'){touchSteer=nx;knob.style.transform='translate(calc(-50% + '+(nx*31)+'px),-50%)'}else{touchThrottle=ny;knob.style.transform='translate(-50%,calc(-50% + '+(-ny*31)+'px))'}};el.addEventListener('pointerdown',e=>{e.preventDefault();pointer=e.pointerId;el.setPointerCapture(pointer);move(e)});el.addEventListener('pointermove',e=>{if(e.pointerId===pointer)move(e)});for(const ev of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(ev,e=>{if(e.pointerId===pointer){pointer=null;if(axis==='x'){touchSteer=0;knob.style.transform='translate(-50%,-50%)'}else{touchThrottle=0;knob.style.transform='translate(-50%,-50%)'}}})};bindVirtualStick('stick','stick-knob','x');bindVirtualStick('throttle-stick','throttle-knob','y');
 $('pause').onclick=()=>renderMenu();$('cam').onclick=()=>{save.camera=({oblique:'top',top:'close',close:'first',first:'rear',rear:'oblique'})[save.camera]||'oblique';persist()};addEventListener('pagehide',persist);setInterval(()=>{if(running)persist()},10000);
 function osmXmlToJson(xml){let doc=new DOMParser().parseFromString(xml,'application/xml');if(doc.querySelector('parsererror'))throw Error('Réponse XML cartographique invalide');let root=doc.documentElement;if(root.tagName!=='osm')throw Error(root.textContent.trim().slice(0,180)||'Réponse cartographique non reconnue');let nodes=new Map([...doc.querySelectorAll('node')].map(n=>[n.getAttribute('id'),{lat:Number(n.getAttribute('lat')),lon:Number(n.getAttribute('lon'))}]));let elements=[];for(let w of doc.querySelectorAll('way')){let geometry=[...w.querySelectorAll('nd')].map(n=>nodes.get(n.getAttribute('ref'))).filter(Boolean);if(geometry.length<2)continue;let tags={};for(let t of w.querySelectorAll('tag'))tags[t.getAttribute('k')]=t.getAttribute('v');elements.push({type:'way',id:Number(w.getAttribute('id')),tags,geometry})}if(!elements.length)throw Error('Aucune voie exploitable dans les données OSM');return{elements}}
@@ -1030,7 +1097,7 @@ async function loadOsmPower(){
  map.powerLines=lines;map.powerPoles=poles;const loaded=lines.length>0||poles.length>0;
  window.__osmPowerDiag={loaded,osmFeatures,lines:lines.length,poles:poles.length,osmLines:lines.filter(x=>x.source==='OSM').length,osmPoles:poles.filter(x=>x.source==='OSM').length,ignLines,ignPylons,underground,overpassError:lastError?.message||'',ignError,enedisHtaLines:enedisHta.lines,enedisHtaFeatures:enedisHta.features||0,enedisHtaError:enedisHta.error||''};
  status(loaded?'Réseau aérien · '+lines.length+' lignes · '+poles.length+' supports (OSM + IGN)':'Réseau électrique non trouvé · OSM et IGN');
- console.info('PAU OVERDRIVE réseau électrique',window.__osmPowerDiag);return loaded;
+ console.info('WORLD OVERDRIVE réseau électrique',window.__osmPowerDiag);return loaded;
 }
 async function loadIgnVegetation(){
  if(territoryConfig?.layers?.ignVegetation===false)return false;const box=territoryBounds(),origin=map?.geoOrigin;if(!origin)return false;
@@ -1054,7 +1121,7 @@ async function loadIgnVegetation(){
   map.vegetation=[...(map.vegetation||[]).filter(v=>v.source!=='IGN-BDTOPO'),...vegetation.map(v=>({...v,source:'IGN-BDTOPO'}))];
   window.__ignVegetation={loaded:true,features:data.features.length,woodedAreas:woods,hedges,error:''};
   status('Végétation IGN chargée · '+woods+' zones boisées · '+hedges+' haies · © IGN BD TOPO');
-  console.info('PAU OVERDRIVE végétation IGN',window.__ignVegetation);return true;
+  console.info('WORLD OVERDRIVE végétation IGN',window.__ignVegetation);return true;
  }catch(error){window.__ignVegetation={loaded:false,error:error.message};console.warn('Couche végétation IGN indisponible',error);status('Végétation IGN indisponible : '+error.message);return false;}
 }
 async function loadTerritoryGreenAreas(box=null){
@@ -1065,7 +1132,7 @@ async function loadTerritoryGreenAreas(box=null){
   const servers=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
   let data=null,lastError=null;
   for(const server of servers){try{const response=await fetch(server+'?data='+encodeURIComponent(query),{headers:{Accept:'application/json'},signal:AbortSignal.timeout(65000)});if(!response.ok)throw Error('Overpass HTTP '+response.status);const json=await response.json();if(!Array.isArray(json.elements))throw Error('Réponse Overpass invalide');data=json;break}catch(error){lastError=error}}
-  if(!data){window.__pauGreenDiag={loaded:false,error:lastError?.message||'Overpass indisponible',areas:0,parks:0};console.warn('PAU OVERDRIVE espaces verts OSM indisponibles',window.__pauGreenDiag);return false}
+  if(!data){window.__pauGreenDiag={loaded:false,error:lastError?.message||'Overpass indisponible',areas:0,parks:0};console.warn('WORLD OVERDRIVE espaces verts OSM indisponibles',window.__pauGreenDiag);return false}
   const origin=map.geoOrigin,projectPoint=p=>({x:(Number(p.lon)-origin.lon)*111320*origin.cos,y:(origin.lat-Number(p.lat))*111320});
   map.vegetation=map.vegetation||[];map.parks=map.parks||[];
   const known=new Set(map.vegetation.filter(v=>v.osmId!=null).map(v=>String(v.osmId)));
@@ -1086,7 +1153,7 @@ async function loadTerritoryGreenAreas(box=null){
   }
   map._osmGreenLoaded=true;
   window.__pauGreenDiag={loaded:true,elements:data.elements.length,areas,parks,totalMeadows:map.vegetation.filter(v=>v.kind==='area'&&/^(grass|meadow|grassland)$/.test(v.type||'')).length,totalParks:map.parks.length,error:''};
-  console.info('PAU OVERDRIVE espaces verts OSM',window.__pauGreenDiag);
+  console.info('WORLD OVERDRIVE espaces verts OSM',window.__pauGreenDiag);
   const status=$('map-load-status');if(status)status.textContent='Espaces verts OSM chargés · '+areas+' zones · '+parks+' parcs';
   return areas+parks>0;
 }

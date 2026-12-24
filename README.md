@@ -1,6 +1,8 @@
-# OVERDRIVE
+# WORLD OVERDRIVE
 
-Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dépôt conserve le nom historique **PAU-OVERDRIVE** ; le nom produit visé est **OVERDRIVE**.
+**Roule chez toi. Roule partout.**
+
+Jeu de conduite arcade sur cartes réelles OpenStreetMap : pars de Pau, territoire d’origine et par défaut, ou choisis n’importe quelle adresse dans le monde. Le dépôt GitHub conserve pour l’instant son nom historique **PAU-OVERDRIVE**.
 
 ## Accès et distributions
 
@@ -10,12 +12,20 @@ Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dé
 | Web autonome | Serveur statique personnel ou autre hébergeur | Compatible : servir la racine du dépôt |
 | PC Windows | Exécutable portable x64 (Electron) | Prototype généré par GitHub Actions |
 | macOS | Application desktop | Prévu, non construit ni testé |
-| Téléphone / tablette | Navigateur mobile, approche responsive | À valider et améliorer |
+| Téléphone / tablette | Navigateur mobile, interface tactile | Fonctionnel, testé sur iPhone ; optimisations continues |
 | Application mobile installable | PWA, puis wrapper natif si utile | À étudier |
 
 **Version web :** https://fff3347.github.io/PAU-OVERDRIVE/
 
 **Télécharger le prototype Windows :** ouvrir [la dernière compilation](https://github.com/FFF3347/PAU-OVERDRIVE/actions/workflows/build-windows.yml), choisir une exécution réussie, puis télécharger l'artefact `OVERDRIVE-Windows-x64`. L'artefact est temporaire (14 jours). Ce n'est pas encore une version de distribution signée.
+
+## Comment jouer
+
+1. **Jouer à Pau** : un tap sur l'écran d'accueil, le territoire d'origine démarre immédiatement.
+2. **Choisir une adresse** : tape une adresse, une ville ou un lieu, n'importe où dans le monde, puis touche le bon résultat — la carte se charge et la partie démarre directement, sur la route la plus proche de l'adresse. Le trafic respecte le côté de conduite du pays et les sens uniques ; les panneaux affichent les noms de rues.
+3. **Mes lieux** : tes favoris et adresses récentes se relancent en un tap, depuis l'accueil ou la page des lieux.
+4. En roulant, la carte se prolonge toute seule par tuiles de 1 km (streaming) : pas de bord de carte, même loin de la zone de départ.
+5. Les réglages fins (taille de zone en km, ajustement sur la carte, coordonnées, import/export) sont dans **Options avancées**, repliées par défaut.
 
 ### Lancer sur PC
 
@@ -23,12 +33,13 @@ Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dé
 - Desktop développeur : installer Node.js 22+, lancer `npm install`, puis `npm start`.
 - Build portable Windows : `npm run dist:win` (Windows x64).
 - Les données cartographiques dynamiques et les services de recherche nécessitent Internet.
+- Tests automatisés : `node scripts/validate-game.mjs` et `node scripts/test-world.mjs`.
 
 ## État actuel
 
 - Jeu 2,5D Canvas : conduite libre et mode Aventure Dino.
 - Pau reste le territoire de référence, défini par `data/territories/pau.json`.
-- Sélection d'un territoire : recherche d'adresse mondiale avec résultats multiples à désambiguïser (pays, code postal), adresses récentes et favorites, zone initiale définie en kilomètres (2 à 6 km, ajustable sur la carte), départ sur la route la plus proche de l'adresse, fuseau horaire et horloge locale détectés automatiquement.
+- Choix du lieu simplifié, pensé mobile : l'accueil affiche le lieu actuel et trois entrées lisibles (« Jouer à Pau », « Choisir une adresse », « Mes lieux »), avec rejeu des favoris/récents en un tap. Taper un résultat d'adresse (recherche mondiale, désambiguïsation par pays/code postal) charge la carte et démarre directement la partie, avec progression et annulation ; zone en kilomètres, ajustement Leaflet, coordonnées et import/export sont repliés dans « Options avancées ». Départ sur la route la plus proche de l'adresse, fuseau horaire et horloge locale détectés automatiquement.
 - Import OSM à la demande en quatre secteurs, avec endpoints de repli, déduplication et cache local des territoires.
 - Shell Electron Windows portable avec serveur HTTP local limité à loopback et configuration de fenêtre sécurisée.
 - Validation statique JavaScript, manifestes territoriaux et configuration desktop dans GitHub Actions.
@@ -76,7 +87,17 @@ Exploration de la carte, conduite arcade et interactions avec l'environnement.
 - `scripts/` : validation et préparation des assets desktop.
 - `docs/architecture-overdrive.md` : architecture cible et stratégie de migration.
 - `docs/distribution-and-platforms.md` : stratégie multi-appareils et multi-formats.
-- `docs/audit-technique-initial.md` : audit technique historique.
+- `docs/graphics-pipeline.md` : pipeline graphique, interface, cache et streaming.
+- `docs/audit-technique-initial.md` : audit technique historique (ancien nom PAU OVERDRIVE).
+
+## Limites connues
+
+- La recherche d'adresse et la première traversée d'une zone dépendent de services publics (Nominatim, Overpass) sans garantie de disponibilité ni de débit ; le cache local (territoires, tuiles, réponses cartographiques) prend le relais ensuite.
+- Les zones très denses peuvent différer les bâtiments pour garder le jeu fluide ; le streaming complète en roulant.
+- Le décor IGN/Enedis reste propre au territoire de Pau ; ailleurs, le décor vient d'OpenStreetMap.
+- La progression est locale au navigateur, sans synchronisation entre appareils, et il n'y a pas encore de multijoueur.
+- Le joueur reste libre de rouler à contresens : seul le trafic respecte le sens de circulation (arcade oblige).
+- Le dépôt GitHub et l'URL GitHub Pages conservent le nom historique PAU-OVERDRIVE ; les clés de sauvegarde et de cache locales aussi, pour ne perdre aucune donnée.
 
 ## Principes de développement
 
@@ -105,7 +126,7 @@ Le bandeau de mission/conduite libre est placé dans le flux normal de l'interfa
 
 ### Cache local et mode hors ligne
 
-OVERDRIVE installe un Service Worker sur HTTPS (GitHub Pages) ou localhost. Il conserve les fichiers de l'application et met en cache les réponses cartographiques Overpass/IGN pendant 14 jours (maximum 80 réponses). Les cartes importées sont également conservées dans IndexedDB. Le cache est réutilisé au prochain lancement ; les données expirées sont actualisées lorsque le réseau est disponible. Un bouton de vidage est disponible dans **Réglages**. Le premier lancement et les nouvelles zones nécessitent une connexion. Voir [le détail technique](docs/graphics-pipeline.md#cache-persistant-et-demarrage--23-decembre-2026).
+WORLD OVERDRIVE installe un Service Worker sur HTTPS (GitHub Pages) ou localhost. Il conserve les fichiers de l'application et met en cache les réponses cartographiques Overpass/IGN pendant 14 jours (maximum 80 réponses). Les cartes importées sont également conservées dans IndexedDB. Le cache est réutilisé au prochain lancement ; les données expirées sont actualisées lorsque le réseau est disponible. Un bouton de vidage est disponible dans **Réglages**. Le premier lancement et les nouvelles zones nécessitent une connexion. Voir [le détail technique](docs/graphics-pipeline.md#cache-persistant-et-demarrage--23-decembre-2026).
 
 ### Streaming de tuiles et limites connues
 

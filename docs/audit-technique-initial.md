@@ -1,5 +1,7 @@
 # PAU OVERDRIVE — inventaire technique initial
 
+> **Note historique (24 décembre 2026) :** ce document est l'audit d'origine, conservé tel quel. Le jeu s'appelle désormais **WORLD OVERDRIVE** (« Roule chez toi. Roule partout. »), Pau restant le territoire d'origine/par défaut. Depuis cet audit, l'adresse mondiale, le streaming de tuiles persistant, les noms de rues/panneaux, le sens de circulation local et le choix du lieu en un tap ont été livrés ; voir le README et `docs/architecture-overdrive.md` pour l'état actuel. Les clés `pau-overdrive-v1` / `pau-overdrive-cache` citées ici sont volontairement conservées pour la compatibilité des sauvegardes.
+
 **Date de l'audit :** 21 décembre 2026  
 **Périmètre :** branche `main`, fichiers `index.html`, `adventure.js`, données et workflow GitHub Actions.  
 **Objectif :** identifier ce qui peut être conservé pour le projet OVERDRIVE générique.
