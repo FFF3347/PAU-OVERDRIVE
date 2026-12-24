@@ -302,4 +302,57 @@ assert.equal(merged.find(e => e.tags.building).tags.shop, 'bakery', 'commerce OS
 assert.equal(merged.find(e => e.tags.building).tags.name, 'Boulangerie');
 assert.ok(merged.some(e => e.tags.highway), 'routes OSM conservées');
 assert.deepEqual(World.mergeIgnBuildings([osmShop], []), [osmShop], 'IGN vide = repli OSM intégral');
-console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback');
+
+// ---- Conduite : vraie dérive et boost autonome (simulation headless) ----
+const driveCar = { max: 44, acc: 15, turn: 2.5 };
+function simulateDrive(input, seconds, state, env) {
+  let s = state || { a: 0, vx: 25, vy: 0, boost: 50 };
+  let maxSlip = 0, x = 0, y = 0;
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    s = World.driveStep(s, typeof input === 'function' ? input(t, s) : input,
+      driveCar, env || { road: true }, 1 / 60);
+    maxSlip = Math.max(maxSlip, Math.abs(s.slip)); x += s.dx; y += s.dy;
+    assert.ok(Number.isFinite(s.a + s.vx + s.vy + s.boost), 'état de conduite fini');
+    assert.ok(Math.abs(s.slip) <= .95 + 1e-9, 'glisse bornée, pas de tête-à-queue');
+    assert.ok(s.boost >= 0 && s.boost <= 100, 'jauge boost bornée');
+  }
+  return { ...s, maxSlip, x, y };
+}
+const deg = r => r * 180 / Math.PI;
+// Entrée en dérive : glisse franche en 0,7 s, vitesse largement conservée
+const driftEntry = simulateDrive({ steer: 1, gas: true, hand: true }, .7);
+assert.ok(driftEntry.drifting, 'dérive active bouton + volant + vitesse');
+assert.ok(deg(driftEntry.slip) > 30 && deg(driftEntry.slip) < 50,
+  'angle de glisse arcade ~40°, obtenu ' + deg(driftEntry.slip).toFixed(1));
+assert.ok(driftEntry.speed > 22, 'vitesse maintenue en dérive : ' + driftEntry.speed.toFixed(1));
+assert.ok(driftEntry.boost > 58, 'dérive propre recharge le boost : ' + driftEntry.boost.toFixed(1));
+// Virage normal plein volant : presque pas de glisse
+const normalTurn = simulateDrive({ steer: 1, gas: true }, .7);
+assert.ok(!normalTurn.drifting && deg(Math.abs(normalTurn.slip)) < 8, 'conduite normale sans glisse');
+// Sortie progressive au relâcher, plus franche au contre-braquage
+const exitRelease = simulateDrive({ steer: 0, gas: true }, .8, driftEntry);
+assert.ok(deg(Math.abs(exitRelease.slip)) < 6, 'sortie de dérive progressive');
+const exitCounter = simulateDrive({ steer: -.7, gas: true }, .8, driftEntry);
+assert.ok(Math.abs(exitCounter.slip) < Math.abs(driftEntry.slip) / 4, 'contre-braquage referme la glisse');
+// Pluie : glisse plus ample
+const rainDrift = simulateDrive({ steer: 1, gas: true, hand: true }, .7, null, { road: true, rain: true });
+assert.ok(rainDrift.slip > driftEntry.slip + .05, 'pluie = dérive plus facile/longue');
+// Bouton dérive sans volant : frein à main, pas de glisse
+const handOnly = simulateDrive({ hand: true }, 1);
+assert.ok(!handOnly.drifting && handOnly.speed < 8 && Math.abs(handOnly.slip) < .02, 'frein à main sans volant');
+// Boost autonome sans gaz, jauge consommée, plafond relevé puis doux
+const boostAlone = simulateDrive({ boost: true }, 2, { a: 0, vx: 0, vy: 0, boost: 100 });
+assert.ok(boostAlone.boosting && boostAlone.speed > 28, 'boost autonome dès la pression');
+assert.ok(boostAlone.boost < 55 && boostAlone.boost > 40, 'jauge boost consommée ~26/s');
+const boostCap = simulateDrive({ boost: true, gas: true }, 1.2, { a: 0, vx: 50, vy: 0, boost: 100 });
+assert.ok(boostCap.speed > 55 && boostCap.speed <= 44 * 1.32 + .5, 'pointe boost x1,32 bornée');
+const boostEnd = simulateDrive({ gas: true }, .5, { a: 0, vx: 58, vy: 0, boost: 0 });
+assert.ok(boostEnd.speed < 58 && boostEnd.speed > 44, 'fin de boost : retour doux au plafond');
+assert.ok(!simulateDrive({ boost: true, brake: true }, .5).boosting, 'pas de boost en freinant');
+// Marche arrière et hors-route bornés
+const reverse = simulateDrive({ brake: true }, 2, { a: 0, vx: 0, vy: 0, boost: 50 });
+assert.ok(reverse.v >= -13.01 && reverse.v < -10, 'marche arrière bornée à -13 m/s');
+const offroad = simulateDrive({ gas: true }, 3, { a: 0, vx: 20, vy: 0, boost: 0 }, { road: false });
+assert.ok(offroad.speed < 44 * .56 + 6, 'hors-route plus lent que sur route');
+
+console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving');

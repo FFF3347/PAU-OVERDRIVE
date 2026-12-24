@@ -1134,7 +1134,121 @@
   }
 
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings };
+  /*
+   * Conduite arcade pure et testable : le vecteur vitesse (vx, vy) est
+   * distinct du cap (a). L'angle de glisse (« slip ») est l'écart signé
+   * entre le cap et la direction réelle de déplacement.
+   * - Sans dérive, la glisse visée est quasi nulle et corrigée vite :
+   *   conduite normale inchangée, vitesse préservée en virage.
+   * - Bouton dérive + volant à vitesse suffisante : la glisse visée monte
+   *   jusqu'à ~45° (plus sous la pluie), le cap tourne un peu plus vite,
+   *   la voiture avance de travers en gardant l'essentiel de sa vitesse.
+   *   Contre-braquer referme la glisse, relâcher le bouton la referme
+   *   progressivement, sans retour brutal ni tête-à-queue (angle borné).
+   * - Boost autonome : dès la pression si la jauge > 0, même sans gaz
+   *   (pensé tactile), sauf freinage/marche arrière. La jauge se recharge
+   *   surtout en dérivant proprement, un peu en conduite propre rapide.
+   * Entrées : state {a, vx, vy, boost}, input {steer -1..1, gas, brake,
+   * hand, boost}, car {max, acc, turn, grip?, drift?, boostPower?},
+   * env {road, rain, roll}. Retourne le nouvel état + dx, dy du pas.
+   */
+  function driveStep(state, input, car, env, dt) {
+    const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const wrapAngle = v => Math.atan2(Math.sin(v), Math.cos(v));
+    const step = clampN(Number(dt) || 0, 0, .05);
+    const spec = car || {};
+    const maxSpeed = spec.max || 44, accel = spec.acc || 15, turn = spec.turn || 2.5;
+    const gripCar = spec.grip == null ? 1 : spec.grip;       // >1 : accroche
+    const driftCar = spec.drift == null ? 1 : spec.drift;    // >1 : glisse facile
+    const boostCar = spec.boostPower == null ? 1 : spec.boostPower;
+    const road = !env || env.road !== false;
+    const rain = !!(env && env.rain);
+    const roll = !!(env && env.roll);
+    const steer = roll ? 0 : clampN(Number(input?.steer) || 0, -1, 1);
+    const gas = !roll && !!(input && input.gas);
+    const brake = !roll && !!(input && input.brake);
+    const hand = !roll && !!(input && input.hand);
+    let a = Number(state?.a) || 0;
+    const vx0 = Number(state?.vx) || 0, vy0 = Number(state?.vy) || 0;
+    let gauge = clampN(Number(state?.boost) || 0, 0, 100);
+    const speed0 = Math.hypot(vx0, vy0);
+    // Vitesse signée le long du cap et glisse actuelle déduites du vecteur.
+    const longDot = vx0 * Math.cos(a) + vy0 * Math.sin(a);
+    let q = (longDot < 0 ? -1 : 1) * speed0; // magnitude signée, glisse incluse
+    let slip = 0;
+    if (speed0 > .5) {
+      slip = wrapAngle(a - Math.atan2(vy0, vx0));
+      if (slip > Math.PI / 2) slip -= Math.PI;
+      else if (slip < -Math.PI / 2) slip += Math.PI;
+    }
+    // Boost autonome (pas besoin de gaz), mais pas en freinant ni en marche arrière.
+    const boosting = !roll && !!(input && input.boost) && gauge > 0 && !brake && q > -2;
+    // Dérive : bouton + volant + vitesse. Une glisse installée se maintient
+    // tant que le bouton est tenu, même volant recentré.
+    const drifting = hand && speed0 > 8 && q > 4 &&
+      (Math.abs(steer) > .22 || Math.abs(slip) > .16);
+    // --- Cap : un peu plus vif en dérive, contre-braquage stabilisateur.
+    const speedFactor = .62 + .38 * clampN(speed0 / 22, 0, 1);
+    let yaw = Math.sign(steer) * Math.pow(Math.abs(steer), .78) * turn * 1.35 *
+      speedFactor * (q < -.5 ? -1 : 1) * (rain ? .92 : 1);
+    if (drifting) {
+      yaw *= .62 * driftCar; // le cap tourne moins que la glisse ne s'installe
+      if (steer !== 0 && Math.sign(steer) !== Math.sign(slip) && Math.abs(slip) > .1) yaw *= .5;
+    }
+    if (speed0 < 1.2 && !gas && !boosting) yaw = 0; // pas de rotation à l'arrêt
+    a = wrapAngle(a + clampN(yaw, -4.4, 4.4) * step);
+    // --- Glisse : angle visé selon le mode, approche exponentielle bornée.
+    const maxSlip = (rain ? .86 : .78) * driftCar;
+    let slipTarget, slipRate;
+    if (drifting) {
+      slipTarget = Math.abs(steer) > .22
+        ? steer * maxSlip * (.6 + .4 * clampN(speed0 / 26, 0, 1))
+        : slip * .94; // bouton tenu, volant centré : la glisse se maintient
+      slipRate = (rain ? 3.7 : 3.1) * driftCar;
+    } else if (Math.abs(slip) > .14 && speed0 > 8) {
+      slipTarget = steer * .08; slipRate = rain ? 2.0 : 2.7; // sortie progressive
+    } else {
+      slipTarget = steer * .10 * clampN(speed0 / 20, 0, 1);
+      slipRate = (rain ? 5.5 : 8) * gripCar;
+    }
+    slip += (slipTarget - slip) * (1 - Math.exp(-slipRate * step));
+    slip = clampN(slip, -.95, .95);
+    // --- Vitesse longitudinale signée : gaz, frein, traînée, boost, dérive.
+    const cap = maxSpeed * (road ? 1 : .56) * (boosting ? 1.32 : 1);
+    const qStart = q;
+    if (gas) q += accel * (boosting ? 1.45 : 1) * (drifting ? .55 : 1) * step;
+    if (boosting) q += accel * 1.05 * boostCar * step; // poussée autonome
+    if (brake) q -= accel * 1.35 * step;
+    if (!gas && !boosting && !brake && !drifting) q *= Math.pow(roll ? .86 : .58, step);
+    if (hand && !drifting && q > 0) q *= Math.pow(.32, step); // frein à main sans glisse
+    if (drifting) q *= Math.exp(-(.12 + .30 * Math.sin(Math.min(Math.abs(slip), 1))) * step);
+    if (!road && q > 0) q *= Math.exp(-.55 * step);
+    q = Math.max(-13, q);
+    if (q > cap) q = qStart > cap ? Math.max(cap, qStart - 22 * step) : cap; // plafond doux si déjà au-dessus (fin de boost)
+    // Recomposition du vecteur vitesse : direction = cap - glisse.
+    const travel = a - slip;
+    const vx = q * Math.cos(travel), vy = q * Math.sin(travel);
+    const speed = Math.abs(q);
+    // --- Jauge boost : vidée en boost, rechargée par la dérive propre
+    // et, plus lentement, par la conduite propre rapide sur route.
+    let boostGain = 0;
+    if (boosting) gauge -= 26 * step;
+    else {
+      const cleanDrift = drifting && road && speed > 10 &&
+        Math.abs(slip) > .18 && Math.abs(slip) < .92;
+      if (cleanDrift) boostGain = (7 + 13 * Math.min(1, Math.abs(slip) / .6)) * step;
+      else if (road && speed > 16 && Math.abs(slip) < .12) boostGain = 3.5 * step;
+      else boostGain = 1.2 * step;
+      gauge += boostGain;
+    }
+    gauge = clampN(gauge, 0, 100);
+    return {
+      a, vx, vy, v: q, speed, slip, drifting, boosting,
+      boost: gauge, boostGain, dx: vx * step, dy: vy * step
+    };
+  }
+
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, driveStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);
