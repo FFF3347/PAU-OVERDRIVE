@@ -121,7 +121,7 @@ Mesures du 24 décembre 2026, appels réels depuis un Origin GitHub Pages (CORS 
 - Bordeaux, témoin plat : 6 à 17 m, relief 10,5 m sur 1 km.
 - Col du Tourmalet : 2 089 à 2 875 m, relief 786 m sur 1 km, pentes de grille au-delà de 100 % (gravité de conduite bornée).
 - San Francisco, tuile Terrarium zoom 14 : environ 91 Ko, altitudes 6 à 75 m sur la tuile d'environ 1,9 km.
-- Open-Meteo Elevation a été écarté pour le relief : altitudes entières et résolution trop grossière pour des rues pentues, alors qu'il reste utilisé pour météo et fuseau.
+- Open-Meteo Elevation a été écarté pour le relief : altitudes entières, 100 points par requête et quota quotidien, alors qu'il reste utilisé pour météo et fuseau. Quotas IGN documentés : altimétrie 5 requêtes/s/IP et 5 000 points par requête, largement au-dessus du streaming tuile par tuile du jeu ; aucun quota/SLA documenté côté bucket Terrarium AWS Open Data.
 
 ## Pipeline graphique et performances
 
@@ -170,7 +170,7 @@ Une requête de tuile à la fois, pause de politesse entre requêtes, trois serv
 | Nominatim | Recherche d'adresse mondiale et géocodage inverse du pays | Service public OpenStreetMap, sans garantie de débit ni de disponibilité |
 | IGN BD TOPO, via le WFS Géoplateforme `data.geopf.fr` | Bâtiments mesurés en France ; végétation et réseau électrique du territoire Pau | Licence Ouverte Etalab 2.0 ; © IGN / © IGN BD TOPO affiché quand la couche est active |
 | IGN RGE ALTI, via l'API altimétrique Géoplateforme | Relief réel en France, grille 17 × 17 par tuile de 1 km | Licence Ouverte Etalab 2.0 ; © IGN RGE ALTI affiché quand le relief est chargé |
-| Terrarium, AWS Open Data / Tilezen | Relief réel hors France et repli en France, tuiles d'élévation zoom 14 | Données d'élévation ouvertes (sources SRTM/GMTED notamment) ; mention RELIEF TILEZEN/AWS dans le HUD |
+| Terrarium, AWS Open Data / Tilezen | Relief réel hors France et repli en France, tuiles d'élévation zoom 14 | Pas de licence unique : créditer les sources Tilezen/Mapzen selon la zone (SRTM/USGS, EU-DEM/Copernicus, USGS 3DEP notamment), voir https://github.com/tilezen/joerd/blob/master/docs/attribution.md ; mention RELIEF TILEZEN/AWS dans le HUD |
 | Open-Meteo | Météo réelle optionnelle et fuseau horaire local du territoire | Service externe ; repli approximatif si indisponible |
 | Leaflet et tuiles OpenStreetMap | Aperçu cartographique des options avancées | Bibliothèque chargée depuis un CDN ; attribution © OpenStreetMap contributors sur la carte |
 | Enedis Open Data | Réseau électrique HTA du territoire Pau | Conditions propres à la source, couche locale à Pau |
