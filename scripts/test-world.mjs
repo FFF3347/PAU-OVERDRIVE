@@ -539,4 +539,87 @@ assert.ok(tunnelRun.some(s => s.road === 'Tunnel' && s.level < -.7), 'descente d
 assert.ok(!tunnelRun.some(s => s.road === 'Dessus'), 'pas d\'accrochage à la route au-dessus du tunnel');
 assert.ok(tunnelRun.at(-1).level > -.2, 'ressorti du tunnel au sol');
 
-console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving, real terrain, grade-separated bridges/tunnels');
+
+// ---- Vie des rues : densité, activité, plafonds, traversée, esquive ----
+assert.ok(World.poiWeight({ shop: 'bakery' }) > 0, 'commerce = attracteur piéton');
+assert.ok(World.poiWeight({ railway: 'station' }) > World.poiWeight({ shop: 'bakery' }), 'gare > commerce');
+assert.equal(World.poiWeight({ highway: 'residential' }), 0, 'route seule sans POI');
+assert.equal(World.poiKind({ amenity: 'school' }), 'school');
+
+const disc = Math.PI * 300 * 300;
+const parisLike = World.densityScore({ areaM2: disc, buildingArea: disc * .34, floorArea: disc * 1.9,
+  poiScore: 260, roadLength: 9500, roadClassScore: .55, commercialArea: disc * .3 });
+const pauCentreLike = World.densityScore({ areaM2: disc, buildingArea: disc * .26, floorArea: disc * .8,
+  poiScore: 120, roadLength: 7200, roadClassScore: .45, commercialArea: disc * .18 });
+const pavillonLike = World.densityScore({ areaM2: disc, buildingArea: disc * .09, floorArea: disc * .13,
+  poiScore: 6, roadLength: 4200, roadClassScore: .32, residentialArea: disc * .55 });
+const ruralLike = World.densityScore({ areaM2: disc, buildingArea: disc * .008, floorArea: disc * .01,
+  poiScore: 0, roadLength: 1600, roadClassScore: .3 });
+const industrialLike = World.densityScore({ areaM2: disc, buildingArea: disc * .2, floorArea: disc * .24,
+  poiScore: 4, roadLength: 3800, roadClassScore: .5, industrialArea: disc * .7 });
+assert.ok(parisLike.ped > pauCentreLike.ped && pauCentreLike.ped > pavillonLike.ped &&
+  pavillonLike.ped > ruralLike.ped, 'densité piétonne ordonnée centre > pavillonnaire > rural');
+assert.ok(parisLike.ped >= .7 && ruralLike.ped <= .08, 'bornes centre animé / campagne');
+assert.ok(industrialLike.traffic > industrialLike.ped + .15, 'zone industrielle : roule plus qu’elle ne marche');
+assert.equal(ruralLike.label, 'campagne');
+
+// Heure locale, nuit de centre, pluie, week-end
+const evening = World.activityFactor(18.2, parisLike, {});
+const nightCentre = World.activityFactor(3, parisLike, {});
+const nightRural = World.activityFactor(3, ruralLike, {});
+assert.ok(evening.ped > .8 && evening.traffic > .8, 'heure de pointe animée');
+assert.ok(nightCentre.ped > nightRural.ped, 'le centre garde une vie la nuit');
+assert.ok(nightRural.ped < .15, 'campagne endormie la nuit');
+assert.ok(World.activityFactor(18.2, parisLike, { rain: true }).ped < evening.ped * .65, 'pluie vide les trottoirs');
+assert.ok(World.activityFactor(18.2, parisLike, { rain: true }).traffic >= evening.traffic * .95, 'pluie ne vide pas les routes');
+
+// Plafonds stricts par réglage, jamais dépassés même en densité max
+for (const setting of ['off', 'calme', 'normale', 'animee']) {
+  const t = World.streetLifeTargets({ ped: 1, traffic: 1 }, { ped: 1, traffic: 1 }, setting, 1);
+  assert.ok(t.pedestrians <= World.STREET_LIFE_SETTINGS[setting].pedCap, 'plafond piétons ' + setting);
+  assert.ok(t.traffic <= World.STREET_LIFE_SETTINGS[setting].trafficCap, 'plafond trafic ' + setting);
+}
+assert.equal(World.streetLifeTargets(parisLike, evening, 'off', 1).pedestrians, 0, 'désactivée = zéro piéton');
+const centreTargets = World.streetLifeTargets(parisLike, evening, 'normale', 1);
+const ruralTargets = World.streetLifeTargets(ruralLike, evening, 'normale', 1);
+assert.ok(centreTargets.pedestrians >= 40 && ruralTargets.pedestrians <= 5, 'effectifs centre >> rural');
+assert.ok(centreTargets.traffic > ruralTargets.traffic + 8, 'trafic centre >> rural');
+assert.ok(World.streetLifeTargets(parisLike, evening, 'normale', .5).pedestrians <
+  centreTargets.pedestrians, 'échelle adaptative réduit les effectifs');
+assert.equal(World.streetLifeSetting('nimporte'), 'normale');
+
+// Vitesse trafic par classe, limite taguée et densité
+assert.ok(World.trafficSpeedForEdge({ highway: 'motorway' }, ruralLike) > 24, 'autoroute fluide');
+assert.ok(World.trafficSpeedForEdge({ highway: 'residential' }, parisLike) <
+  World.trafficSpeedForEdge({ highway: 'residential' }, ruralLike), 'centre dense plus lent');
+assert.ok(World.trafficSpeedForEdge({ highway: 'primary', maxspeed: 30 }, ruralLike) <= 30 / 3.6 + .01,
+  'maxspeed OSM respecté');
+assert.ok(World.trafficSpeedForEdge({ highway: 'living_street' }, parisLike) < 4, 'zone de rencontre lente');
+
+// Traversée : attente si véhicule approchant, libre sinon, niveau respecté
+const crossingPoint = { x: 0, y: 0 };
+assert.equal(World.crossingClear([], crossingPoint, 0), true, 'rue vide : on traverse');
+assert.equal(World.crossingClear([{ x: -30, y: 0, vx: 12, vy: 0, speed: 12, level: 0 }], crossingPoint, 0),
+  false, 'voiture approchante : on attend');
+assert.equal(World.crossingClear([{ x: -30, y: 0, vx: -12, vy: 0, speed: 12, level: 0 }], crossingPoint, 0),
+  true, 'voiture qui s’éloigne : on traverse');
+assert.equal(World.crossingClear([{ x: -20, y: 0, vx: 14, vy: 0, speed: 14, level: 1 }], crossingPoint, 0),
+  true, 'véhicule sur le pont au-dessus : aucun danger au sol');
+assert.equal(World.crossingClear([{ x: -20, y: 0, vx: 14, vy: 0, speed: 14, level: 0 }], crossingPoint, -1),
+  true, 'piéton en tunnel, voiture au sol : niveaux séparés');
+
+// Esquive : joueur rapide en approche, côté opposé, niveau respecté
+const threat = World.pedestrianThreat(
+  { x: 0, y: 0, vx: 18, vy: 0, level: 0 }, { x: 10, y: 1, level: 0 });
+assert.ok(threat && !threat.contact && threat.dodgeY > 0, 'esquive du bon côté');
+assert.equal(World.pedestrianThreat(
+  { x: 0, y: 0, vx: 18, vy: 0, level: 1 }, { x: 10, y: 1, level: 0 }), null,
+  'joueur sur le pont, piéton dessous : pas de menace');
+assert.equal(World.pedestrianThreat(
+  { x: 0, y: 0, vx: -18, vy: 0, level: 0 }, { x: 10, y: 1, level: 0 }), null,
+  'joueur qui s’éloigne : pas d’esquive');
+assert.ok(World.pedestrianThreat(
+  { x: 0, y: 0, vx: 3, vy: 0, level: 0 }, { x: 1.4, y: 0, level: 0 })?.contact,
+  'contact basse vitesse détecté');
+
+console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving, real terrain, grade-separated bridges/tunnels, street life density/activity/caps/crossing/dodge');
