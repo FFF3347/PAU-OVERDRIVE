@@ -197,11 +197,17 @@ function building(m,poly,h=8,tile=null,tags=null){
   const key=poly.map(p=>Math.round(p.x)+','+Math.round(p.y)).join(';');
   if(m.buildingKeys.has(key))return;
   m.buildingKeys.add(key);
-  const style=World.buildingStyle(tags||{},key);
   const height=clamp(h||7,3,64);
+  const bb=bbox(poly);
+  let signedArea=0;for(let i=0;i<poly.length;i++){const p=poly[i],q=poly[(i+1)%poly.length];signedArea+=p.x*q.y-q.x*p.y}
+  const bw=Math.max(1,bb.maxX-bb.minX),bd=Math.max(1,bb.maxY-bb.minY);
+  const style=World.buildingStyle(tags||{},key,{countryCode:territoryConfig?.countryCode,latitude:territoryConfig?.center?.latitude,longitude:territoryConfig?.center?.longitude,area:Math.abs(signedArea/2),aspect:Math.max(bw,bd)/Math.min(bw,bd),height});
   const levels=style.levels||clamp(Math.round(height/3),1,20);
-  const roofH=style.roofShape==='flat'?0:clamp(style.roofHeight||(style.roofLevels?style.roofLevels*2.6:Math.min(4.2,1.4+levels*.35)),1.1,7);
-  let b={poly,h:height,levels,roofH,tile,...bbox(poly),style,color:style.facadeColor,roof:style.roofColor,plan:World.roofPlan(poly,style.roofShape)};
+  const plan=World.roofPlan(poly,style.roofShape);
+  // Hauteur de toit proportionnée à la largeur (~32° de pente, cartoon
+  // lisible) plutôt qu'un forfait : la pente doit se voir.
+  const roofH=plan.kind==='flat'?0:clamp(style.roofHeight||(style.roofLevels?style.roofLevels*2.6:Math.max(1.7,(plan.across||3)*.62)),1.4,6.5);
+  let b={poly,h:height,levels,roofH,tile,...bb,style,color:style.facadeColor,roof:style.roofColor,plan};
   m.buildings.push(b);
 }
 function index(m){m.bounds={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};m.grid=new Map();m.edgeGrid=new Map();m.nodeMap=new Map();m.edgeKeys=new Set(m.edges.map(e=>e.a<e.b?e.a+':'+e.b:e.b+':'+e.a));m.nodes.forEach((n,i)=>{const k=Math.round(n.x*2)+','+Math.round(n.y*2);if(!m.nodeMap.has(k))m.nodeMap.set(k,i)});let B=m.bounds;for(let n of m.nodes){B.minX=Math.min(B.minX,n.x);B.maxX=Math.max(B.maxX,n.x);B.minY=Math.min(B.minY,n.y);B.maxY=Math.max(B.maxY,n.y)}const add=(grid,obj,b)=>{for(let x=Math.floor(b.minX/64);x<=Math.floor(b.maxX/64);x++)for(let y=Math.floor(b.minY/64);y<=Math.floor(b.maxY/64);y++){let k=x+','+y;if(!grid.has(k))grid.set(k,[]);grid.get(k).push(obj)}};for(let b of m.buildings)add(m.grid,b,b);for(let e of m.edges)add(m.edgeGrid,e,{minX:Math.min(e.A.x,e.B.x)-15,maxX:Math.max(e.A.x,e.B.x)+15,minY:Math.min(e.A.y,e.B.y)-15,maxY:Math.max(e.A.y,e.B.y)+15});if(!m.edges.length)throw Error('Aucune route exploitable.');return m}
@@ -446,7 +452,7 @@ function facadeQuad(a, b, t0, t1, h0, h1) {
   return [at(t0, h0), at(t1, h0), at(t1, h1), at(t0, h1)];
 }
 function drawBuilding(b) {
-  if (!b.style) { b.style = World.buildingStyle({}, b.poly.map(p => Math.round(p.x) + ',' + Math.round(p.y)).join(';')); b.levels = b.levels || clamp(Math.round(b.h / 3), 1, 20); b.roofH = b.roofH || 0; b.plan = World.roofPlan(b.poly, b.style.roofShape); }
+  if (!b.style) { const bw = Math.max(1, b.maxX - b.minX), bd = Math.max(1, b.maxY - b.minY); let sa = 0; for (let i = 0; i < b.poly.length; i++) { const p = b.poly[i], q = b.poly[(i + 1) % b.poly.length]; sa += p.x * q.y - q.x * p.y; } b.style = World.buildingStyle({}, b.poly.map(p => Math.round(p.x) + ',' + Math.round(p.y)).join(';'), { countryCode: territoryConfig?.countryCode, latitude: territoryConfig?.center?.latitude, longitude: territoryConfig?.center?.longitude, area: Math.abs(sa / 2), aspect: Math.max(bw, bd) / Math.min(bw, bd), height: b.h }); b.levels = b.levels || clamp(Math.round(b.h / 3), 1, 20); b.plan = World.roofPlan(b.poly, b.style.roofShape); b.roofH = b.plan.kind === 'flat' ? 0 : clamp(Math.max(1.7, (b.plan.across || 3) * .62), 1.4, 6.5); }
   const st = b.style, sun = currentSun();
   const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
   let lod = World.buildingLOD(player ? Math.hypot(cx - player.x, cy - player.y) : 999);

@@ -144,7 +144,38 @@ assert.ok(Math.abs(gable.ridge[0].y - 5) < .01 && gable.ridge[1].x > gable.ridge
 const hip = World.roofPlan(rect, 'hipped');
 assert.ok(hip.ridge[1].x - hip.ridge[0].x < gable.ridge[1].x - gable.ridge[0].x);
 assert.equal(World.roofPlan(rect, 'flat').kind, 'flat');
-assert.equal(World.roofPlan([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 3 }, { x: 0, y: 3 }], 'gabled').kind, 'flat');
+assert.equal(World.roofPlan([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 3 }, { x: 0, y: 3 }], 'gabled').kind, 'gabled'); // petit abri : pente quand même
+// Toit en pente par défaut en France, même sans type ni roof:shape
+// (cas dominant à Pau : building=yes issu du cadastre).
+const pauCtx = { countryCode: 'FR', latitude: 43.33, longitude: -.327, area: 110, aspect: 1.5, height: 7 };
+const unknownFr = World.buildingStyle({ building: 'yes' }, 'pau1', pauCtx);
+assert.ok(unknownFr.roofShape === 'gabled' || unknownFr.roofShape === 'hipped');
+assert.equal(unknownFr.roofMaterial, 'tiles'); // Sud-Ouest : tuiles terre cuite
+assert.equal(unknownFr.provenance.roofShape, 'generated');
+const squareFr = World.buildingStyle({ building: 'yes' }, 'pau2', { ...pauCtx, aspect: 1.05 });
+assert.ok(squareFr.roofShape === 'gabled' || squareFr.roofShape === 'hipped');
+const explicitFlat = World.buildingStyle({ building: 'house', 'roof:shape': 'flat' }, 'pau3', pauCtx);
+assert.equal(explicitFlat.roofShape, 'flat'); // tag explicite respecté
+assert.equal(explicitFlat.provenance.roofShape, 'mapped');
+const frTower = World.buildingStyle({ building: 'apartments', 'building:levels': '14' }, 'pau4', { ...pauCtx, area: 600, height: 42 });
+assert.equal(frTower.roofShape, 'flat'); // pas de pente absurde sur une tour
+const hangar = World.buildingStyle({ building: 'warehouse' }, 'pau5', { ...pauCtx, area: 1800, height: 8 });
+assert.equal(hangar.roofShape, 'flat');
+const bigRetail = World.buildingStyle({ building: 'retail' }, 'pau6', { ...pauCtx, area: 2500, height: 6 });
+assert.equal(bigRetail.roofShape, 'flat');
+const parisFlat = World.buildingStyle({ building: 'apartments', 'building:levels': '6' }, 'paris1', { countryCode: 'FR', latitude: 48.86, longitude: 2.35, area: 420, aspect: 1.8, height: 19 });
+assert.ok(parisFlat.roofShape !== 'flat');
+assert.equal(parisFlat.roofMaterial, 'metal'); // zinc parisien
+const brittany = World.buildingStyle({ building: 'house' }, 'bzh1', { countryCode: 'FR', latitude: 48.4, longitude: -4.5, area: 90, aspect: 1.6, height: 6 });
+assert.ok(brittany.roofMaterial === 'slate' || brittany.roofMaterial === 'tiles' || brittany.roofMaterial === 'metal');
+// Empreintes en L et en T : faîtage accepté.
+const lShape = [{ x: 0, y: 0 }, { x: 14, y: 0 }, { x: 14, y: 6 }, { x: 7, y: 6 }, { x: 7, y: 12 }, { x: 0, y: 12 }];
+assert.equal(World.roofPlan(lShape, 'gabled').kind, 'gabled');
+const tShape = [{ x: 0, y: 0 }, { x: 16, y: 0 }, { x: 16, y: 6 }, { x: 11, y: 6 }, { x: 11, y: 12 }, { x: 5, y: 12 }, { x: 5, y: 6 }, { x: 0, y: 6 }];
+assert.equal(World.roofPlan(tShape, 'hipped').kind, 'hipped');
+// Maison quasi-carrée : faîtage aligné sur les murs, pas en diagonale.
+const squarePlan = World.roofPlan([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 9 }, { x: 0, y: 9 }], 'hipped');
+assert.ok(Math.abs(squarePlan.axis.y) < .01 && Math.abs(squarePlan.center.y - 4.5) < .01);
 assert.equal(house.provenance.roofShape, 'mapped');
 assert.equal(house.provenance.facadeColor, 'mapped');
 assert.equal(World.buildingStyle({ building: 'house' }, 'k').provenance.roofShape, 'generated');

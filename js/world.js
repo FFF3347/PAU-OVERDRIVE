@@ -373,21 +373,67 @@
    * Style d'un bâtiment depuis ses tags OSM, avec replis déterministes.
    * seedKey identifie l'empreinte (coordonnées arrondies) : stable partout.
    */
-  function buildingStyle(tags, seedKey) {
+  function buildingStyle(tags, seedKey, context) {
     const t = tags || {};
+    const ctx = context || {};
     const seed = String(seedKey || t['addr:street'] || t.name || 'building');
     const type = String(t.building || 'yes').trim().toLowerCase();
     const levels = Math.max(0, Math.min(24, Math.round(Number(t['building:levels']) || 0) || 0)); // 0 = inconnu, déduit de la hauteur
     const roofLevels = Math.max(0, Math.min(4, Math.round(Number(t['roof:levels']) || 0) || 0));
+    const height = Number(ctx.height) || Number(t.height) || 0;
+    const effectiveLevels = levels || (height ? Math.max(1, Math.round(height / 3)) : 0);
+    const area = Number(ctx.area) || 0; // m², 0 = inconnu
+    const aspect = Number(ctx.aspect) || 0; // grand côté / petit côté, 0 = inconnu
+    const country = String(ctx.countryCode || '').trim().toUpperCase();
+    const latitude = Number(ctx.latitude), longitude = Number(ctx.longitude);
     const houseLike = /^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|residential)$/.test(type);
-    const apartmentLike = /^(apartments|dormitory|hotel|residential)$/.test(type) || levels >= 4;
+    const apartmentLike = /^(apartments|dormitory|hotel|residential)$/.test(type) || effectiveLevels >= 4;
     const commercial = /^(commercial|retail|supermarket|office|industrial|warehouse|hangar|manufacture)$/.test(type) || !!(t.shop || t.amenity);
     const church = /^(church|cathedral|chapel|mosque|temple|synagogue)$/.test(type);
-    const small = /^(garage|garages|shed|hut|roof|carport|barn|stable)$/.test(type);
+    const small = /^(garage|garages|shed|hut|roof|carport|barn|stable|service)$/.test(type);
 
-    let roofShape = houseLike || church ? 'gabled' : small ? 'skillion' : apartmentLike && levels <= 6 ? pickStable(['flat', 'hipped', 'gabled'], seed + ':roof') : 'flat';
+    /*
+     * Toit en pente par défaut : en France, l'immense majorité des
+     * toitures d'habitat sont en pente 2 ou 4 pans, mais OSM ne le dit
+     * presque jamais (à Pau, 94,5 % des bâtiments sont building=yes et
+     * seuls 62 sur 31 008 portent roof:shape). Sans tag explicite, on
+     * devine donc « pente » pour l'habitat bas et moyen et les bâtiments
+     * non typés de taille raisonnable, et on ne garde le plat que pour
+     * les cas réellement plats : tours, grands volumes commerciaux /
+     * industriels, très grandes empreintes, matériau plat explicite.
+     */
+    const flatType = /^(industrial|warehouse|hangar|manufacture|supermarket|parking|greenhouse|sports_hall|grandstand|transformer_tower|ruins|construction|roof|hospital)$/.test(type);
+    const modernCommercial = /^(commercial|retail|office)$/.test(type) && (area === 0 || area >= 350 || effectiveLevels >= 4);
+    const tower = effectiveLevels >= 8 || height >= 25;
+    const hugeFootprint = area >= 1400 && !church;
+    const largeFootprint = area >= 800 && !houseLike && !church;
+    const explicitFlatMaterial = /^(gravel|vegetal)$/.test(normalizeMaterial(t['roof:material'], ''));
+    const pitchedByDefault = !flatType && !modernCommercial && !tower && !hugeFootprint && !explicitFlatMaterial &&
+      !(largeFootprint && hash01(seed + ':bigflat') < .8);
+    // 2 pans (gabled) si l'empreinte est allongée, 4 pans (hipped) si
+    // elle est proche du carré, comme les pavillons français ; mélange
+    // déterministe quand l'empreinte est inconnue.
+    const pitchedShape = () => {
+      if (church) return 'gabled';
+      if (small && area > 0 && area < 25 && hash01(seed + ':shed') < .45) return 'skillion';
+      if (aspect >= 1.45) return hash01(seed + ':pans') < .82 ? 'gabled' : 'hipped';
+      if (aspect > 0 && aspect < 1.2) return hash01(seed + ':pans') < .72 ? 'hipped' : 'gabled';
+      return hash01(seed + ':pans') < .55 ? 'gabled' : 'hipped';
+    };
+    let roofShape = pitchedByDefault ? pitchedShape() : 'flat';
     roofShape = normalizeRoofShape(t['roof:shape'], roofShape);
-    const roofMaterial = normalizeMaterial(t['roof:material'], church ? 'slate' : roofShape === 'flat' ? pickStable(['gravel', 'gravel', 'vegetal', 'metal'], seed + ':roofmat') : pickStable(['tiles', 'tiles', 'slate', 'metal'], seed + ':roofmat'));
+    // Matériau par défaut selon le lieu : tuiles terre cuite dans le
+    // Sud-Ouest (Pau), ardoise au nord/ouest de la France, zinc pour
+    // l'immeuble parisien, tuiles ailleurs en zone tempérée.
+    const inParis = country === 'FR' && latitude > 48.6 && latitude < 49.1 && longitude > 2 && longitude < 2.7;
+    const slateFrance = country === 'FR' && Number.isFinite(latitude) && (latitude >= 47 || (longitude < -1 && latitude >= 45.8));
+    const defaultRoofMaterial = church ? 'slate'
+      : roofShape === 'flat' ? pickStable(['gravel', 'gravel', 'vegetal', 'metal'], seed + ':roofmat')
+      : inParis && (apartmentLike || effectiveLevels >= 4) ? pickStable(['metal', 'metal', 'metal', 'slate'], seed + ':roofmat')
+      : slateFrance ? pickStable(['slate', 'slate', 'slate', 'tiles', 'metal'], seed + ':roofmat')
+      : country === 'FR' || !country ? pickStable(['tiles', 'tiles', 'tiles', 'tiles', 'tiles', 'tiles', 'tiles', 'tiles', 'slate', 'metal'], seed + ':roofmat')
+      : pickStable(['tiles', 'tiles', 'tiles', 'slate', 'metal'], seed + ':roofmat');
+    const roofMaterial = normalizeMaterial(t['roof:material'], defaultRoofMaterial);
     const facadeMaterial = normalizeMaterial(t['building:material'], commercial && levels >= 5 ? 'glass' : pickStable(['plaster', 'plaster', 'brick', 'stone', 'concrete'], seed + ':facade'));
     const facadePalettes = {
       plaster: ['#f0d9a8', '#e8c48f', '#f6e7c3', '#e0b48f', '#eec9ae', '#d9c08a'],
@@ -462,37 +508,61 @@
 
   /*
    * Plan de toiture : faîtage le long du grand axe de l'empreinte.
-   * Rectangles et polygones simples ; repli plat si l'empreinte est
-   * trop petite ou trop irrégulière. Coordonnées monde {x, y}.
+   * L'axe vient du rectangle orienté minimal (angles des murs), pas
+   * d'une PCA qui part en diagonale sur les maisons quasi-carrées.
+   * Rectangles, quasi-rectangles et empreintes en L/T acceptés ; repli
+   * plat seulement si l'empreinte est minuscule ou très irrégulière.
+   * Coordonnées monde {x, y}.
    */
   function roofPlan(poly, shape) {
     if (!Array.isArray(poly) || poly.length < 3 || shape === 'flat') return { kind: 'flat', ridge: null };
-    let cx = 0, cy = 0;
-    for (const p of poly) { cx += p.x; cy += p.y; }
-    cx /= poly.length; cy /= poly.length;
-    let sxx = 0, syy = 0, sxy = 0, maxR = 0;
-    for (const p of poly) {
-      const dx = p.x - cx, dy = p.y - cy;
-      sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
-      maxR = Math.max(maxR, Math.hypot(dx, dy));
+    let best = null;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+      if (len < .8) continue;
+      const axis = { x: dx / len, y: dy / len };
+      const perp = { x: -axis.y, y: axis.x };
+      let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+      for (const p of poly) {
+        const u = p.x * axis.x + p.y * axis.y, v = p.x * perp.x + p.y * perp.y;
+        if (u < uMin) uMin = u; if (u > uMax) uMax = u;
+        if (v < vMin) vMin = v; if (v > vMax) vMax = v;
+      }
+      const area = (uMax - uMin) * (vMax - vMin);
+      if (!best || area < best.area) best = { axis, perp, uMin, uMax, vMin, vMax, area };
     }
-    if (maxR < 3.2) return { kind: 'flat', ridge: null };
-    const theta = .5 * Math.atan2(2 * sxy, sxx - syy);
-    const axis = { x: Math.cos(theta), y: Math.sin(theta) };
-    let along = 0, across = 0;
-    for (const p of poly) {
-      const dx = p.x - cx, dy = p.y - cy;
-      along = Math.max(along, Math.abs(dx * axis.x + dy * axis.y));
-      across = Math.max(across, Math.abs(-dx * axis.y + dy * axis.x));
+    if (!best) return { kind: 'flat', ridge: null };
+    let { axis, perp, uMin, uMax, vMin, vMax } = best;
+    // Grand axe = plus grande dimension du rectangle orienté.
+    if (vMax - vMin > uMax - uMin) {
+      const oldAxis = axis; axis = perp; perp = { x: -oldAxis.x, y: -oldAxis.y };
+      const ou = [uMin, uMax]; uMin = vMin; uMax = vMax; vMin = -ou[1]; vMax = -ou[0];
     }
-    if (across < 2.2) return { kind: 'flat', ridge: null };
-    const ridgeHalf = shape === 'hipped' ? Math.max(0, along - across * .85) : Math.max(along * .82, along - 1.2);
+    const along = (uMax - uMin) / 2, across = (vMax - vMin) / 2;
+    if (across < .75 || along < 1) return { kind: 'flat', ridge: null };
+    // Empreintes en L/T acceptées : repli plat seulement si l'empreinte
+    // remplit très peu son rectangle orienté (forme vraiment
+    // irrégulière, où un faîtage unique serait absurde).
+    let signedArea = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      signedArea += p.x * q.y - q.x * p.y;
+    }
+    const coverage = Math.abs(signedArea / 2) / Math.max(1, 4 * along * across);
+    if (coverage < .2) return { kind: 'flat', ridge: null };
+    const uMid = (uMin + uMax) / 2, vMid = (vMin + vMax) / 2;
+    const cx = axis.x * uMid + perp.x * vMid, cy = axis.y * uMid + perp.y * vMid;
+    // Faîtage : presque jusqu'aux pignons en 2 pans, raccourci d'environ
+    // la demi-largeur en 4 pans (croupes à ~45°).
+    const ridgeHalf = shape === 'hipped' ? Math.max(0, along - across) : Math.max(0, along - .35);
     return {
       kind: shape,
       center: { x: cx, y: cy },
       axis,
       across,
       along,
+      coverage,
       ridge: [
         { x: cx - axis.x * ridgeHalf, y: cy - axis.y * ridgeHalf },
         { x: cx + axis.x * ridgeHalf, y: cy + axis.y * ridgeHalf }
