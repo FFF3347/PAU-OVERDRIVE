@@ -337,6 +337,35 @@ assert.ok(Math.abs(exitCounter.slip) < Math.abs(driftEntry.slip) / 4, 'contre-br
 // Pluie : glisse plus ample
 const rainDrift = simulateDrive({ steer: 1, gas: true, hand: true }, .7, null, { road: true, rain: true });
 assert.ok(rainDrift.slip > driftEntry.slip + .05, 'pluie = dérive plus facile/longue');
+// Dérive assistée tactile : 2 pouces, sans bouton (direction franche tenue)
+const assistEntry = simulateDrive({ steer: .9, gas: true, assistDrift: true }, .9);
+assert.ok(assistEntry.assistDrift && assistEntry.drifting, 'dérive assistée sans bouton');
+assert.ok(deg(Math.abs(assistEntry.slip)) > 25, 'glisse assistée franche : ' + deg(Math.abs(assistEntry.slip)).toFixed(1));
+assert.ok(assistEntry.boost > 55, 'dérive assistée recharge le boost');
+// Maintien avec hystérésis à direction modérée, sortie au recentrage
+const assistHold = simulateDrive({ steer: .5, gas: true, assistDrift: true }, .6, assistEntry);
+assert.ok(assistHold.assistDrift && assistHold.drifting, 'hystérésis : maintien dès 45 %');
+const assistExit = simulateDrive({ steer: 0, gas: true, assistDrift: true }, .8, assistHold);
+assert.ok(!assistExit.assistDrift && deg(Math.abs(assistExit.slip)) < 8, 'sortie assistée au recentrage');
+// Contre-braquage franc : sortie aussi
+const assistCounter = simulateDrive({ steer: -.6, gas: true, assistDrift: true }, .8, assistEntry);
+assert.ok(!assistCounter.assistDrift && Math.abs(assistCounter.slip) < Math.abs(assistEntry.slip) / 3,
+  'contre-braquage sort de la dérive assistée');
+// Pas d\'entrée involontaire : sous seuil, trop lent, ou geste trop bref
+const assistBelow = simulateDrive({ steer: .7, gas: true, assistDrift: true }, 1.2);
+assert.ok(!assistBelow.assistDrift && !assistBelow.drifting, 'pas d\'assistance sous 78 % sec');
+const assistSlow = simulateDrive({ steer: 1, assistDrift: true }, .5,
+  { a: 0, vx: 9, vy: 0, boost: 50 });
+assert.ok(!assistSlow.assistDrift, 'pas d\'assistance sous 14 m/s');
+const assistBrief = simulateDrive(t => ({ steer: t < .1 ? 1 : .4, gas: true, assistDrift: true }), .6);
+assert.ok(!assistBrief.assistDrift && !assistBrief.drifting, 'virage plein mais bref : pas de glisse');
+// Réglage désactivé = ancien comportement (bouton nécessaire)
+const assistOff = simulateDrive({ steer: 1, gas: true, assistDrift: false }, .9);
+assert.ok(!assistOff.drifting && deg(Math.abs(assistOff.slip)) < 8, 'assistance désactivée : pas de dérive sans bouton');
+// Pluie : seuil abaissé
+const assistRain = simulateDrive({ steer: .72, gas: true, assistDrift: true }, .9, null,
+  { road: true, rain: true });
+assert.ok(assistRain.assistDrift && assistRain.drifting, 'pluie : assistance dès 70 %');
 // Bouton dérive sans volant : frein à main, pas de glisse
 const handOnly = simulateDrive({ hand: true }, 1);
 assert.ok(!handOnly.drifting && handOnly.speed < 8 && Math.abs(handOnly.slip) < .02, 'frein à main sans volant');

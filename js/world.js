@@ -1145,11 +1145,16 @@
    *   la voiture avance de travers en gardant l'essentiel de sa vitesse.
    *   Contre-braquer referme la glisse, relâcher le bouton la referme
    *   progressivement, sans retour brutal ni tête-à-queue (angle borné).
+   * - Dérive assistée tactile (input.assistDrift) : à vitesse suffisante,
+   *   direction poussée franchement et tenue un court instant (> 78 % sec,
+   *   > 70 % pluie, 0,18 s) déclenche la glisse sans bouton, pour jouer à
+   *   2 pouces. Hystérésis : elle se maintient dès 45 % dans le même sens,
+   *   sort au recentrage (< 30 %) ou au contre-braquage franc.
    * - Boost autonome : dès la pression si la jauge > 0, même sans gaz
    *   (pensé tactile), sauf freinage/marche arrière. La jauge se recharge
    *   surtout en dérivant proprement, un peu en conduite propre rapide.
    * Entrées : state {a, vx, vy, boost}, input {steer -1..1, gas, brake,
-   * hand, boost}, car {max, acc, turn, grip?, drift?, boostPower?},
+   * hand, boost, assistDrift}, car {max, acc, turn, grip?, drift?, boostPower?},
    * env {road, rain, roll}. Retourne le nouvel état + dx, dy du pas.
    */
   function driveStep(state, input, car, env, dt) {
@@ -1183,10 +1188,35 @@
     }
     // Boost autonome (pas besoin de gaz), mais pas en freinant ni en marche arrière.
     const boosting = !roll && !!(input && input.boost) && gauge > 0 && !brake && q > -2;
-    // Dérive : bouton + volant + vitesse. Une glisse installée se maintient
-    // tant que le bouton est tenu, même volant recentré.
-    const drifting = hand && speed0 > 8 && q > 4 &&
+    // Dérive assistée tactile : entrée franche et soutenue, maintien avec
+    // hystérésis, sortie au recentrage ou au contre-braquage. L'état
+    // (assistDrift/assistSign/assistTimer) transite par state/retour.
+    const assistEnabled = !roll && !!(input && input.assistDrift);
+    const assistEntrySteer = rain ? .70 : .78;
+    const assistEntrySpeed = rain ? 12 : 14;
+    let assistSign = Math.sign(Number(state?.assistSign) || 0);
+    let assistTimer = Math.max(0, Number(state?.assistTimer) || 0);
+    let assistActive = assistEnabled && !!(state && state.assistDrift) && assistSign !== 0;
+    if (assistActive) {
+      const sameWay = Math.sign(steer) === assistSign;
+      if (speed0 <= 8 || q <= 4 || Math.abs(steer) < .30 ||
+          (!sameWay && Math.abs(steer) > .25)) {
+        assistActive = false; assistSign = 0; assistTimer = 0;
+      }
+    }
+    if (assistEnabled && !assistActive) {
+      if (Math.abs(steer) >= assistEntrySteer && speed0 >= assistEntrySpeed && q > 4) {
+        if (assistSign !== Math.sign(steer)) { assistSign = Math.sign(steer); assistTimer = 0; }
+        assistTimer += step;
+        if (assistTimer >= .18) assistActive = true;
+      } else { assistTimer = 0; assistSign = 0; }
+    }
+    if (!assistEnabled) { assistActive = false; assistSign = 0; assistTimer = 0; }
+    // Dérive : bouton + volant + vitesse, ou assistance tactile active.
+    // Une glisse installée au bouton se maintient même volant recentré.
+    const manualDrift = hand && speed0 > 8 && q > 4 &&
       (Math.abs(steer) > .22 || Math.abs(slip) > .16);
+    const drifting = manualDrift || assistActive;
     // --- Cap : un peu plus vif en dérive, contre-braquage stabilisateur.
     const speedFactor = .62 + .38 * clampN(speed0 / 22, 0, 1);
     let yaw = Math.sign(steer) * Math.pow(Math.abs(steer), .78) * turn * 1.35 *
@@ -1244,6 +1274,7 @@
     gauge = clampN(gauge, 0, 100);
     return {
       a, vx, vy, v: q, speed, slip, drifting, boosting,
+      assistDrift: assistActive, assistSign, assistTimer,
       boost: gauge, boostGain, dx: vx * step, dy: vy * step
     };
   }
