@@ -28,7 +28,7 @@ Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dé
 
 - Jeu 2,5D Canvas : conduite libre et mode Aventure Dino.
 - Pau reste le territoire de référence, défini par `data/territories/pau.json`.
-- Sélection d'un territoire : recherche d'adresse mondiale avec résultats multiples à désambiguïser (pays, code postal), adresses récentes et favorites, zone initiale définie en kilomètres (2 à 6 km, ajustable sur la carte), départ sur la route la plus proche de l'adresse, fuseau horaire et horloge locale détectés automatiquement.
+- Choix du lieu simplifié, pensé mobile : l'accueil affiche le lieu actuel et trois entrées lisibles (« Jouer à Pau », « Choisir une adresse », « Mes lieux »), avec rejeu des favoris/récents en un tap. Taper un résultat d'adresse (recherche mondiale, désambiguïsation par pays/code postal) charge la carte et démarre directement la partie, avec progression et annulation ; zone en kilomètres, ajustement Leaflet, coordonnées et import/export sont repliés dans « Options avancées ». Départ sur la route la plus proche de l'adresse, fuseau horaire et horloge locale détectés automatiquement.
 - Import OSM à la demande en quatre secteurs, avec endpoints de repli, déduplication et cache local des territoires.
 - Shell Electron Windows portable avec serveur HTTP local limité à loopback et configuration de fenêtre sécurisée.
 - Validation statique JavaScript, manifestes territoriaux et configuration desktop dans GitHub Actions.
