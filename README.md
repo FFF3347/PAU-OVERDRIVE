@@ -1,6 +1,8 @@
-# OVERDRIVE
+# WORLD OVERDRIVE
 
-Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dépôt conserve le nom historique **PAU-OVERDRIVE** ; le nom produit visé est **OVERDRIVE**.
+**Roule chez toi. Roule partout.**
+
+Jeu de conduite arcade sur cartes réelles OpenStreetMap : pars de Pau, territoire d’origine et par défaut, ou choisis n’importe quelle adresse dans le monde. Le dépôt GitHub conserve pour l’instant son nom historique **PAU-OVERDRIVE**.
 
 ## Accès et distributions
 
@@ -105,7 +107,7 @@ Le bandeau de mission/conduite libre est placé dans le flux normal de l'interfa
 
 ### Cache local et mode hors ligne
 
-OVERDRIVE installe un Service Worker sur HTTPS (GitHub Pages) ou localhost. Il conserve les fichiers de l'application et met en cache les réponses cartographiques Overpass/IGN pendant 14 jours (maximum 80 réponses). Les cartes importées sont également conservées dans IndexedDB. Le cache est réutilisé au prochain lancement ; les données expirées sont actualisées lorsque le réseau est disponible. Un bouton de vidage est disponible dans **Réglages**. Le premier lancement et les nouvelles zones nécessitent une connexion. Voir [le détail technique](docs/graphics-pipeline.md#cache-persistant-et-demarrage--23-decembre-2026).
+WORLD OVERDRIVE installe un Service Worker sur HTTPS (GitHub Pages) ou localhost. Il conserve les fichiers de l'application et met en cache les réponses cartographiques Overpass/IGN pendant 14 jours (maximum 80 réponses). Les cartes importées sont également conservées dans IndexedDB. Le cache est réutilisé au prochain lancement ; les données expirées sont actualisées lorsque le réseau est disponible. Un bouton de vidage est disponible dans **Réglages**. Le premier lancement et les nouvelles zones nécessitent une connexion. Voir [le détail technique](docs/graphics-pipeline.md#cache-persistant-et-demarrage--23-decembre-2026).
 
 ### Streaming de tuiles et limites connues
 

@@ -1,4 +1,4 @@
-# OVERDRIVE — stratégie multi-plateforme et multi-distribution
+# WORLD OVERDRIVE — stratégie multi-plateforme et multi-distribution
 
 **Décision produit :** un jeu, un cœur fonctionnel partagé, plusieurs surfaces d'exécution et plusieurs modes de diffusion. La cible comprend téléphone, tablette, PC et potentiellement Mac.
 

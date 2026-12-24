@@ -118,7 +118,7 @@ async function start() {
 }
 
 app.whenReady().then(start).catch(error => {
-  console.error('OVERDRIVE desktop startup failed:', error);
+  console.error('WORLD OVERDRIVE desktop startup failed:', error);
   app.quit();
 });
 

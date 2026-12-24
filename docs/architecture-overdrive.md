@@ -1,12 +1,12 @@
-# OVERDRIVE — architecture cible et stratégie de migration
+# WORLD OVERDRIVE — architecture cible et stratégie de migration
 
 **Statut :** proposition d'architecture, décembre 2026  
-**Base technique auditée :** PAU OVERDRIVE, branche `main`  
+**Base technique auditée :** WORLD OVERDRIVE (anciennement PAU OVERDRIVE), branche `main`  
 **Principe :** faire évoluer le jeu existant sans interrompre la version Pau publiée ni imposer une réécriture immédiate.
 
 ## 1. Vision produit
 
-OVERDRIVE est destiné à devenir un jeu de conduite arcade multijoueur dont les territoires sont choisis par les joueurs.
+WORLD OVERDRIVE est destiné à devenir un jeu de conduite arcade multijoueur dont les territoires sont choisis par les joueurs.
 
 Chaque joueur doit pouvoir :
 - rechercher une ville, une commune, un quartier ou une adresse par son nom ;
