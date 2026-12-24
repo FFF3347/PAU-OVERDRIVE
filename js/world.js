@@ -390,25 +390,36 @@
     const roofMaterial = normalizeMaterial(t['roof:material'], church ? 'slate' : roofShape === 'flat' ? pickStable(['gravel', 'gravel', 'vegetal', 'metal'], seed + ':roofmat') : pickStable(['tiles', 'tiles', 'slate', 'metal'], seed + ':roofmat'));
     const facadeMaterial = normalizeMaterial(t['building:material'], commercial && levels >= 5 ? 'glass' : pickStable(['plaster', 'plaster', 'brick', 'stone', 'concrete'], seed + ':facade'));
     const facadePalettes = {
-      plaster: ['#d9c8a9', '#cbb693', '#e3d7bd', '#c9b8a3', '#d6c2b2', '#bfb49b'],
-      brick: ['#a05a44', '#8f4f3c', '#b06a4e', '#96543f'],
-      stone: ['#b8ab90', '#a99c80', '#c2b498'],
-      concrete: ['#a8aba6', '#979b96', '#b5b8b2'],
-      glass: ['#6f96a8', '#5d8498', '#7fa5b5'],
+      plaster: ['#f0d9a8', '#e8c48f', '#f6e7c3', '#e0b48f', '#eec9ae', '#d9c08a'],
+      brick: ['#c25e3e', '#a84a30', '#cf7048', '#b85538'],
+      stone: ['#d3bd8f', '#c2a878', '#dec79c'],
+      concrete: ['#b9beb8', '#a3aaa4', '#c7ccc4'],
+      glass: ['#57a8c8', '#3f8fb5', '#74bcd4'],
       wood: ['#9a7350', '#86603f', '#a9835c'],
       metal: ['#8d979e', '#7c878f']
     };
     const roofPalettes = {
-      tiles: ['#a65a40', '#96503a', '#b26a4a', '#8f4a34'],
-      slate: ['#4c5866', '#424e5c', '#57636f'],
+      tiles: ['#c85a38', '#b04a2e', '#d66a42', '#a03e28'],
+      slate: ['#46586e', '#38485e', '#546a82'],
       metal: ['#7e8a90', '#6d7a80', '#93a0a4'],
       gravel: ['#8b8b84', '#7d7f78', '#97958b'],
-      vegetal: ['#5d7a4e', '#4f6d43'],
+      vegetal: ['#5da24e', '#4c8c40'],
       wood: ['#7a5c40', '#6b4f36'],
       concrete: ['#8f918c', '#82847f']
     };
+    // Provenance façon OpenGeoWorld : mapped = tag OSM présent,
+    // generated = déduit/deviné par le jeu (désactivable à terme).
+    const provenance = {
+      facadeColor: parseCssColor(t['building:colour'] || t['building:color']) ? 'mapped' : 'generated',
+      roofColor: parseCssColor(t['roof:colour'] || t['roof:color']) ? 'mapped' : 'generated',
+      facadeMaterial: t['building:material'] ? 'mapped' : 'generated',
+      roofMaterial: t['roof:material'] ? 'mapped' : 'generated',
+      roofShape: t['roof:shape'] ? 'mapped' : 'generated',
+      levels: levels ? 'mapped' : 'estimated',
+      height: Number(t.height) ? 'measured' : levels ? 'estimated' : 'generated'
+    };
     return {
-      type, seed: stableHash(seed), levels, roofLevels, houseLike, apartmentLike, commercial, church, small,
+      type, seed: stableHash(seed), levels, roofLevels, houseLike, apartmentLike, commercial, church, small, provenance,
       roofShape, roofMaterial, facadeMaterial,
       facadeColor: parseCssColor(t['building:colour'] || t['building:color']) || pickStable(facadePalettes[facadeMaterial] || facadePalettes.plaster, seed + ':facadecolor'),
       roofColor: parseCssColor(t['roof:colour'] || t['roof:color']) || pickStable(roofPalettes[roofMaterial] || roofPalettes.tiles, seed + ':roofcolor'),

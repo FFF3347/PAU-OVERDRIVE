@@ -367,7 +367,7 @@ function materialPattern(material, color) {
   const tile = document.createElement('canvas');
   tile.width = tile.height = 56;
   const g = tile.getContext('2d');
-  const dark = World.shadeHex(color, .72), light = World.shadeHex(color, 1.18), mid = World.shadeHex(color, .9);
+  const dark = World.shadeHex(color, .6), light = World.shadeHex(color, 1.24), mid = World.shadeHex(color, .86); // motifs cartoon contrastés
   g.fillStyle = color; g.fillRect(0, 0, 56, 56);
   g.strokeStyle = dark; g.fillStyle = dark; g.lineWidth = 1.4;
   if (material === 'tiles' || material === 'slate') {
@@ -427,9 +427,12 @@ function currentSun() {
   if (buildingSunCache.key !== key) buildingSunCache = { key, sun: World.sunVector(clock, lat) };
   return buildingSunCache.sun;
 }
+// Ombrage cel cartoon/manga : paliers nets, pas de dégradé photoréaliste.
+function celShade(shade) { return shade < .72 ? .62 : shade < .9 ? .8 : shade < 1.04 ? 1 : 1.15; }
 function shadeOverlay(points, shade) {
-  if (shade < .985) poly(points, 'rgba(8,14,18,' + Math.min(.42, (1 - shade) * .62).toFixed(3) + ')');
-  else if (shade > 1.015) poly(points, 'rgba(255,244,214,' + Math.min(.3, (shade - 1) * .55).toFixed(3) + ')');
+  const cel = celShade(shade);
+  if (cel < 1) poly(points, 'rgba(26,38,66,' + Math.min(.46, (1 - cel) * .95).toFixed(3) + ')');
+  else if (cel > 1) poly(points, 'rgba(255,240,196,' + Math.min(.34, (cel - 1) * 1.5).toFixed(3) + ')');
 }
 function polyBatch(list, fill, stroke) {
   if (!list.length) return;
@@ -454,7 +457,7 @@ function drawBuilding(b) {
   if (sun.isDay && sun.z > .08) {
     const len = Math.min(52, b.h * .62 / Math.max(.3, sun.z));
     const ox = -sun.x * len, oy = -sun.y * len;
-    poly(b.poly.map(p => project({ x: p.x + ox, y: p.y + oy })), 'rgba(10,22,18,.20)');
+    poly(b.poly.map(p => project({ x: p.x + ox, y: p.y + oy })), 'rgba(24,38,72,.30)'); // ombre franche dessin animé
   }
   poly(ground, 'rgba(7,23,20,.20)');
   const centScreen = project({ x: cx, y: cy });
@@ -472,7 +475,7 @@ function drawBuilding(b) {
     if (nx * ((a.x + c.x) / 2 - cx) + ny * ((a.y + c.y) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
     const shade = World.faceShade(nx, ny, sun);
     const face = [ground[i], ground[j], eave[j], eave[i]];
-    poly(face, lod >= 1 ? (b._facadePattern || (b._facadePattern = materialPattern(st.facadeMaterial, st.facadeColor))) : World.shadeHex(st.facadeColor, shade), 'rgba(40,52,50,.55)', .6);
+    poly(face, lod >= 1 ? (b._facadePattern || (b._facadePattern = materialPattern(st.facadeMaterial, st.facadeColor))) : World.shadeHex(st.facadeColor, shade), 'rgba(22,34,40,.9)', Math.max(.9, z * .28)); // encrage manga
     if (lod >= 1) shadeOverlay(face, shade);
     const midScreen = { x: (ground[i].x + ground[j].x) / 2, y: (ground[i].y + ground[j].y) / 2 };
     const visible = midScreen.y >= centScreen.y - 3;
@@ -515,8 +518,8 @@ function drawBuilding(b) {
         }
       }
     }
-    polyBatch(darkWins, glassColor, 'rgba(20,32,36,.65)');
-    polyBatch(litWins, '#ffd98a', 'rgba(90,64,20,.55)');
+    polyBatch(darkWins, glassColor, 'rgba(18,30,38,.95)');
+    polyBatch(litWins, '#ffcf5e', 'rgba(90,58,16,.9)');
     polyBatch(sills, 'rgba(240,236,224,.75)');
     polyBatch(shutters, shutterColor);
     if (lod === 2 && i === b._doorEdge) {
@@ -548,7 +551,7 @@ function drawRoof(b, st, sun, lod, cx, cy) {
   const roofFill = lod >= 1 ? (b._roofPattern || (b._roofPattern = materialPattern(st.roofMaterial, st.roofColor))) : st.roofColor;
   const upShade = sun.isDay ? .82 + Math.max(0, sun.z) * .38 : .72;
   if (plan.kind === 'flat' || !plan.ridge || b.roofH <= 0) {
-    poly(eave, roofFill, 'rgba(230,220,196,.5)', 1);
+    poly(eave, roofFill, 'rgba(22,34,40,.95)', Math.max(1.2, z * .42));
     if (lod >= 1) shadeOverlay(eave, upShade);
     // Acrotère : liseré intérieur relevé.
     const inner = b.poly.map(p => project({ x: cx + (p.x - cx) * .93, y: cy + (p.y - cy) * .93 }, b.h + .28));
@@ -572,7 +575,7 @@ function drawRoof(b, st, sun, lod, cx, cy) {
     const pts = eavePts.filter(p => sideOf(p) === side);
     if (pts.length < 2) continue;
     const slope = [...pts.map(p => project(p, b.h)), ridge[1], ridge[0]];
-    poly(slope, roofFill, 'rgba(30,38,40,.45)', .8);
+    poly(slope, roofFill, 'rgba(22,34,40,.9)', Math.max(1, z * .36));
     const normal = { x: -axis.y * side, y: axis.x * side };
     if (lod >= 1) shadeOverlay(slope, World.faceShade(normal.x, normal.y, sun) * (0.72 + upShade * .34));
   }
@@ -588,10 +591,10 @@ function drawRoof(b, st, sun, lod, cx, cy) {
   }
   // Faîtage et gouttières soulignés.
   ctx.beginPath(); ctx.moveTo(ridge[0].x, ridge[0].y); ctx.lineTo(ridge[1].x, ridge[1].y);
-  ctx.strokeStyle = 'rgba(28,34,36,.75)'; ctx.lineWidth = Math.max(1.2, z * .5); ctx.stroke();
+  ctx.strokeStyle = 'rgba(18,28,34,.95)'; ctx.lineWidth = Math.max(1.6, z * .62); ctx.stroke();
   ctx.beginPath();
   eave.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-  ctx.closePath(); ctx.strokeStyle = 'rgba(24,32,34,.65)'; ctx.lineWidth = Math.max(1, z * .4); ctx.stroke();
+  ctx.closePath(); ctx.strokeStyle = 'rgba(18,28,34,.9)'; ctx.lineWidth = Math.max(1.3, z * .5); ctx.stroke();
   if (lod === 2) drawRoofDetails(b, st, sun, cx, cy, plan);
 }
 function drawRoofDetails(b, st, sun, cx, cy, plan) {
