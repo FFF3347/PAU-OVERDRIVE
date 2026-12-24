@@ -820,6 +820,181 @@
     };
   }
 
+
+  /*
+   * Géométrie globale simplifiée (retour terrain iPhone, 24 déc.) :
+   * suivre chaque polygone cadastral donne des toits illisibles en
+   * cartoon, même quand le maillage est mathématiquement valide.
+   * On simplifie donc l'empreinte, puis on la décompose en 1 à 3
+   * volumes rectangulaires alignés sur les murs dominants. Chaque
+   * volume reçoit UN toit propre (2 ou 4 pans), des murs verticaux
+   * cohérents et un encrage limité au faîtage, aux arêtiers, aux
+   * égouts et aux pignons. L'empreinte réelle reste celle des
+   * collisions : seule la lecture visuelle est simplifiée.
+   */
+  function simplifyFootprint(poly, tolerance) {
+    let pts = cleanPolygon(poly);
+    if (pts.length < 3) return pts;
+    const tol = tolerance == null ? 1.1 : tolerance;
+    // Fusion des sommets proches (décrochements cadastraux).
+    const merged = [];
+    for (const p of pts) {
+      const last = merged[merged.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= Math.max(.7, tol * .8)) merged.push(p);
+    }
+    if (merged.length > 1 && Math.hypot(merged[0].x - merged[merged.length - 1].x, merged[0].y - merged[merged.length - 1].y) < Math.max(.7, tol * .8)) merged.pop();
+    pts = merged.length >= 3 ? merged : pts;
+    // Suppression des points quasi-alignés et des micro-angles.
+    let changed = true, guard = 0;
+    while (changed && pts.length > 3 && guard++ < 8) {
+      changed = false;
+      const kept = [];
+      for (let i = 0; i < pts.length; i++) {
+        const prev = pts[(i + pts.length - 1) % pts.length], p = pts[i], next = pts[(i + 1) % pts.length];
+        const d = pointSegmentDistance(p, prev, next);
+        const legA = Math.hypot(p.x - prev.x, p.y - prev.y), legB = Math.hypot(next.x - p.x, next.y - p.y);
+        if (d < tol && Math.min(legA, legB) < 14) { changed = true; continue; }
+        kept.push(p);
+      }
+      if (kept.length >= 3) pts = kept; else break;
+    }
+    return pts;
+  }
+  // Orientation dominante : rectangle orienté minimal de l'empreinte
+  // simplifiée, testé sur les angles des murs significatifs.
+  function dominantFrame(pts) {
+    let best = null;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+      if (len < 2) continue;
+      const axis = { x: dx / len, y: dy / len }, perp = { x: -axis.y, y: axis.x };
+      let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+      for (const p of pts) {
+        const u = p.x * axis.x + p.y * axis.y, v = p.x * perp.x + p.y * perp.y;
+        uMin = Math.min(uMin, u); uMax = Math.max(uMax, u);
+        vMin = Math.min(vMin, v); vMax = Math.max(vMax, v);
+      }
+      const area = (uMax - uMin) * (vMax - vMin);
+      if (!best || area < best.area) best = { axis, perp, uMin, uMax, vMin, vMax, area };
+    }
+    return best;
+  }
+  // Aire de l'intersection polygone (coordonnées uv) ∩ rectangle,
+  // par découpage de Sutherland–Hodgman.
+  function clippedArea(uv, rect) {
+    let poly = uv;
+    const clips = [
+      { inside: p => p.u >= rect.u0, at: (a, b) => ({ u: rect.u0, v: a.v + (b.v - a.v) * (rect.u0 - a.u) / (b.u - a.u || 1e-9) }) },
+      { inside: p => p.u <= rect.u1, at: (a, b) => ({ u: rect.u1, v: a.v + (b.v - a.v) * (rect.u1 - a.u) / (b.u - a.u || 1e-9) }) },
+      { inside: p => p.v >= rect.v0, at: (a, b) => ({ u: a.u + (b.u - a.u) * (rect.v0 - a.v) / (b.v - a.v || 1e-9), v: rect.v0 }) },
+      { inside: p => p.v <= rect.v1, at: (a, b) => ({ u: a.u + (b.u - a.u) * (rect.v1 - a.v) / (b.v - a.v || 1e-9), v: rect.v1 }) }
+    ];
+    for (const clip of clips) {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length];
+        if (clip.inside(q)) {
+          if (!clip.inside(p)) out.push(clip.at(p, q));
+          out.push(q);
+        } else if (clip.inside(p)) out.push(clip.at(p, q));
+      }
+      poly = out;
+      if (!poly.length) return { area: 0, poly };
+    }
+    let area = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      area += p.u * q.v - q.u * p.v;
+    }
+    return { area: Math.abs(area / 2), poly };
+  }
+  /*
+   * Décomposition guillotine en au plus 3 rectangles : on coupe
+   * récursivement le rectangle englobant (dans le repère dominant)
+   * aux coordonnées des sommets simplifiés, en maximisant la surface
+   * d'empreinte couverte et en pénalisant la surface hors empreinte
+   * et le nombre de volumes. Un L donne 2 volumes, un T en donne 2
+   * ou 3, un rectangle en donne 1 : jamais de maillage détaillé.
+   */
+  function buildingVolumes(poly, shape, options) {
+    const opts = options || {};
+    const maxVolumes = Math.max(1, Math.min(3, opts.maxVolumes || 3));
+    const rawArea = Math.abs(polygonSignedArea(cleanPolygon(poly)));
+    let tolerance = opts.tolerance == null ? Math.min(1.1, Math.max(.35, Math.sqrt(rawArea) / 7)) : opts.tolerance;
+    let simplified = simplifyFootprint(poly, tolerance);
+    // Empreinte très complexe : tolérance croissante, coût borné et
+    // lecture globale plutôt que détail cadastral.
+    while (simplified.length > 16 && tolerance < 4) { tolerance *= 1.6; simplified = simplifyFootprint(poly, tolerance); }
+    if (simplified.length < 3) return { volumes: [], simplified, coverage: 0, axis: { x: 1, y: 0 } };
+    const frame = dominantFrame(simplified);
+    if (!frame) return { volumes: [], simplified, coverage: 0, axis: { x: 1, y: 0 } };
+    const { axis, perp } = frame;
+    const uv = simplified.map(p => ({ u: p.x * axis.x + p.y * axis.y, v: p.x * perp.x + p.y * perp.y }));
+    const footprintArea = Math.abs(polygonSignedArea(simplified)) || 1;
+    const root = { u0: frame.uMin, u1: frame.uMax, v0: frame.vMin, v1: frame.vMax };
+    const scoreRect = rect => {
+      const { area } = clippedArea(uv, rect);
+      const rectArea = Math.max(0, (rect.u1 - rect.u0) * (rect.v1 - rect.v0));
+      return { covered: area, outside: Math.max(0, rectArea - area), rectArea };
+    };
+    // Meilleure décomposition d'un rectangle en k volumes au plus.
+    const decompose = (rect, k) => {
+      const own = scoreRect(rect);
+      // Un rectangle quasi vide vaut 0 : il sera écarté, pas pénalisé,
+      // sinon la partition qui isole le vide d'un L ne gagne jamais.
+      let best = { rects: [rect], value: Math.max(0, own.covered * 1.4 - own.outside * 1.1) };
+      if (k <= 1 || own.covered < 6) return best;
+      const uCuts = [...new Set(uv.map(p => p.u))].filter(u => u > rect.u0 + 1.6 && u < rect.u1 - 1.6);
+      const vCuts = [...new Set(uv.map(p => p.v))].filter(v => v > rect.v0 + 1.6 && v < rect.v1 - 1.6);
+      const trySplit = (a, b) => {
+        for (let left = 1; left < k; left++) {
+          const first = decompose(a, left), second = decompose(b, k - left);
+          const value = first.value + second.value - footprintArea * .012; // pénalité par volume
+          if (value > best.value) best = { rects: [...first.rects, ...second.rects], value };
+        }
+      };
+      for (const u of uCuts) trySplit({ ...rect, u1: u }, { ...rect, u0: u });
+      for (const v of vCuts) trySplit({ ...rect, v1: v }, { ...rect, v0: v });
+      return best;
+    };
+    const { rects } = decompose(root, maxVolumes);
+    const volumes = [];
+    for (const rect of rects) {
+      // Resserrer le volume sur l'empreinte réelle qu'il contient :
+      // les appendices absorbés ne créent pas de mur dans le vide.
+      const { area, poly: clipped } = clippedArea(uv, rect);
+      if (!clipped.length || area < Math.max(2.2, footprintArea * .035)) continue;
+      const us = clipped.map(p => p.u), vs = clipped.map(p => p.v);
+      const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+      if (u1 - u0 < 1.05 || v1 - v0 < 1.05) continue;
+      const rectArea = (u1 - u0) * (v1 - v0);
+      if (area / rectArea < .42) continue; // volume trop vide : absorbé
+      const toWorld = (u, v) => ({ x: axis.x * u + perp.x * v, y: axis.y * u + perp.y * v });
+      const alongU = (u1 - u0) >= (v1 - v0);
+      const volAxis = alongU ? axis : perp;
+      const along = Math.max(u1 - u0, v1 - v0) / 2, across = Math.min(u1 - u0, v1 - v0) / 2;
+      const center = toWorld((u0 + u1) / 2, (v0 + v1) / 2);
+      const aspect = along / Math.max(.1, across);
+      let kind = shape || 'gabled';
+      if (kind !== 'flat' && kind !== 'skillion') kind = aspect >= 1.3 ? 'gabled' : kind === 'hipped' ? 'hipped' : aspect < 1.12 ? 'hipped' : 'gabled';
+      const ridgeHalf = kind === 'hipped' ? Math.max(0, along - across) : Math.max(0, along - .01);
+      volumes.push({
+        corners: [toWorld(u0, v0), toWorld(u1, v0), toWorld(u1, v1), toWorld(u0, v1)],
+        center, axis: volAxis, along, across, aspect, kind,
+        area: rectArea, coveredArea: area,
+        ridge: [
+          { x: center.x - volAxis.x * ridgeHalf, y: center.y - volAxis.y * ridgeHalf },
+          { x: center.x + volAxis.x * ridgeHalf, y: center.y + volAxis.y * ridgeHalf }
+        ]
+      });
+    }
+    volumes.sort((a, b) => b.area - a.area);
+    const kept = volumes.slice(0, maxVolumes);
+    const coverage = kept.reduce((sum, v) => sum + v.coveredArea, 0) / footprintArea;
+    return { volumes: kept, simplified, coverage, axis, footprintArea };
+  }
+
   // Niveau de détail bâtiment selon la distance au joueur (mètres monde).
   function buildingLOD(distance) {
     if (distance < 300) return 2;
@@ -828,7 +1003,7 @@
   }
 
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, buildingLOD };
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);

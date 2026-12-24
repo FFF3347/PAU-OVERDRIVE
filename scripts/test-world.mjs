@@ -215,4 +215,32 @@ assert.ok(rectMesh.creases.some(e => e.a.h > 2.9 && e.b.h > 2.9 && Math.abs(e.a.
 assert.equal(World.roofMesh(rect, 'flat', 0).kind, 'flat');
 
 
+// Géométrie globale simplifiée : 1 à 3 volumes rectangulaires lisibles,
+// jamais le maillage détaillé de chaque polygone cadastral.
+const noisy = [{x:0,y:0},{x:8,y:.2},{x:16,y:0},{x:16.2,y:5},{x:16,y:10},{x:9,y:9.8},{x:8,y:10.4},{x:0,y:10},{x:-.2,y:5}];
+assert.ok(World.simplifyFootprint(noisy).length <= 6, 'simplification des sommets quasi-alignés');
+const volCases = {
+  square: [{x:0,y:0},{x:10,y:0},{x:10,y:9},{x:0,y:9}],
+  long: [{x:0,y:0},{x:30,y:0},{x:30,y:8},{x:0,y:8}],
+  lShape: [{x:0,y:0},{x:24,y:0},{x:24,y:9},{x:10,y:9},{x:10,y:20},{x:0,y:20}],
+  tShape: [{x:0,y:0},{x:26,y:0},{x:26,y:8},{x:17,y:8},{x:17,y:20},{x:9,y:20},{x:9,y:8},{x:0,y:8}],
+  irregular: [{x:0,y:0},{x:14,y:1},{x:15,y:4},{x:22,y:5},{x:21,y:12},{x:12,y:13},{x:11,y:18},{x:3,y:17},{x:1,y:9},{x:3,y:8}],
+  capture: [{x:0,y:8},{x:16,y:8},{x:16,y:0},{x:34,y:0},{x:34,y:16},{x:10,y:16},{x:10,y:30},{x:0,y:30}]
+};
+for (const [name, shape] of Object.entries(volCases)) {
+  const result = World.buildingVolumes(shape, 'gabled');
+  assert.ok(result.volumes.length >= 1 && result.volumes.length <= 3, name + ' 1 à 3 volumes');
+  assert.ok(result.coverage > .8, name + ' couverture globale: ' + result.coverage);
+  for (const vol of result.volumes) {
+    assert.equal(vol.corners.length, 4, name + ' volume rectangulaire');
+    assert.ok(vol.kind === 'gabled' || vol.kind === 'hipped', name + ' toit simple');
+    assert.ok(vol.coveredArea / vol.area > .55, name + ' volume pas trop vide');
+    assert.ok(Math.hypot(vol.ridge[1].x - vol.ridge[0].x, vol.ridge[1].y - vol.ridge[0].y) <= vol.along * 2 + .01, name + ' faîtage borné');
+  }
+}
+assert.equal(World.buildingVolumes(volCases.square, 'gabled').volumes[0].kind, 'hipped');
+assert.equal(World.buildingVolumes(volCases.long, 'hipped').volumes[0].kind, 'gabled');
+assert.ok(World.buildingVolumes(volCases.lShape, 'gabled').volumes.length >= 2, 'L décomposé');
+assert.equal(World.buildingVolumes(volCases.long, 'flat').volumes[0].kind, 'flat');
+
 console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings');

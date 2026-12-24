@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), cv=$('view'), ctx=cv.getContext('2d'), mini=$('mini'), mx=mini.getContext('2d');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y), TAU=Math.PI*2, lerp=(a,b,t)=>a+(b-a)*t, angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[],normalizeLon:v=>v,lonDelta:(a,b)=>a-b,boundsAroundKm:(lat,lon)=>[lat-.015,lon-.02,lat+.015,lon+.02],boundsSizeKm:()=>({widthKm:3,heightKm:3}),crossesAntimeridian:()=>false,splitBoundsForOverpass:b=>[b],parsePlaceResult:()=>null,placeKey:()=>'',upsertRecentPlace:(l,x)=>[x],toggleFavoritePlace:(l,x)=>[x],approxTimezoneForLon:()=>'Etc/GMT',tileCacheKey:b=>'tile:'+b.join(','),pruneTileEntries:()=>[],buildingStyle:()=>({type:'yes',seed:1,levels:0,roofLevels:0,roofShape:'flat',roofMaterial:'gravel',facadeMaterial:'plaster',facadeColor:'#c9b8a3',roofColor:'#8b8b84',groundUse:'residential',litRatio:.5}),sunVector:()=>({x:.4,y:.6,z:.6,elevation:.6,isDay:true,dusk:false}),faceShade:()=>1,roofPlan:()=>({kind:'flat',ridge:null}),roofMesh:(poly)=>({kind:'flat',outline:poly,faces:[{pts:poly.map(p=>({x:p.x,y:p.y,h:0}))}],creases:[],boundary:[],apex:null,axis:{x:1,y:0},across:0,coverage:1}),offsetPolygon:(poly)=>poly,buildingLOD:()=>1,shadeHex:(c)=>c,hash01:()=>.5};
+const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[],normalizeLon:v=>v,lonDelta:(a,b)=>a-b,boundsAroundKm:(lat,lon)=>[lat-.015,lon-.02,lat+.015,lon+.02],boundsSizeKm:()=>({widthKm:3,heightKm:3}),crossesAntimeridian:()=>false,splitBoundsForOverpass:b=>[b],parsePlaceResult:()=>null,placeKey:()=>'',upsertRecentPlace:(l,x)=>[x],toggleFavoritePlace:(l,x)=>[x],approxTimezoneForLon:()=>'Etc/GMT',tileCacheKey:b=>'tile:'+b.join(','),pruneTileEntries:()=>[],buildingStyle:()=>({type:'yes',seed:1,levels:0,roofLevels:0,roofShape:'flat',roofMaterial:'gravel',facadeMaterial:'plaster',facadeColor:'#c9b8a3',roofColor:'#8b8b84',groundUse:'residential',litRatio:.5}),sunVector:()=>({x:.4,y:.6,z:.6,elevation:.6,isDay:true,dusk:false}),faceShade:()=>1,roofPlan:()=>({kind:'flat',ridge:null}),buildingVolumes:(poly)=>({volumes:[{corners:poly,center:{x:0,y:0},axis:{x:1,y:0},along:5,across:5,kind:'flat',area:1,ridge:[{x:0,y:0},{x:0,y:0}]}],simplified:poly,coverage:1}),roofMesh:(poly)=>({kind:'flat',outline:poly,faces:[{pts:poly.map(p=>({x:p.x,y:p.y,h:0}))}],creases:[],boundary:[],apex:null,axis:{x:1,y:0},across:0,coverage:1}),offsetPolygon:(poly)=>poly,buildingLOD:()=>1,shadeHex:(c)=>c,hash01:()=>.5};
 let territoryConfig=null;let pendingCountryCode='';let pendingPlace=null;let autoPlayPlace=null;let autoPlayPau=false;let territoryLocalHour=null,clockTerritoryId='';
 function territoryBounds(){const b=territoryConfig?.bounds;if(!b||![b.south,b.west,b.north,b.east].every(Number.isFinite)||b.south>=b.north||b.west>=b.east)throw Error('Manifeste territorial invalide : emprise absente ou incorrecte');return[b.south,b.west,b.north,b.east]}
 async function loadTerritoryConfig(){const response=await fetch('./data/territories/pau.json',{cache:'no-store',headers:{Accept:'application/json'}});if(!response.ok)throw Error('Manifeste territorial indisponible (HTTP '+response.status+')');const config=await response.json();if(config.schemaVersion!==1||!config.id||!config.displayName||!config.center||!Number.isFinite(config.center.latitude)||!Number.isFinite(config.center.longitude)||!config.spawn||!Number.isFinite(config.spawn.latitude)||!Number.isFinite(config.spawn.longitude)||!config.data?.roads||!config.data?.buildings)throw Error('Manifeste territorial incomplet');territoryConfig=config;territoryBounds();const lat=$('lat'),lon=$('lon'),load=$('load');if(lat)lat.value=String(config.center.latitude);if(lon)lon.value=String(config.center.longitude);document.title=config.displayName+' — WORLD OVERDRIVE';const label=$('citylabel');if(label)label.textContent=config.displayName.toLocaleUpperCase('fr-FR');return config}let seed=71;function rand(){seed=(Math.imul(seed,1664525)+1013904223)|0;return (seed>>>0)/4294967296}function pick(a){return a[Math.floor(rand()*a.length)]}
@@ -451,49 +451,75 @@ function facadeQuad(a, b, t0, t1, h0, h1) {
   const at = (t, h) => project({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) }, h);
   return [at(t0, h0), at(t1, h0), at(t1, h1), at(t0, h1)];
 }
+function pickStableColor(seed) {
+  const colors = ['#5d7a6a', '#7a4a3a', '#4a6378', '#8a6d3b', '#6a5a7a', '#94524a'];
+  return colors[Math.abs(Math.round(seed)) % colors.length];
+}
+function nightGlass(sun) { return sun.isDay && !sun.dusk ? '#4d6d7a' : '#ffd98a'; }
+/*
+ * Rendu simplifié (retour terrain iPhone) : le bâtiment est lu comme
+ * 1 à 3 volumes globaux rectangulaires alignés sur les murs
+ * dominants (World.buildingVolumes), chacun avec ses murs verticaux
+ * et UN toit propre 2 ou 4 pans. On ne suit plus chaque polygone
+ * cadastral : lisibilité cartoon d'abord, collisions inchangées.
+ */
 function drawBuilding(b) {
-  if (!b.style) { const bw = Math.max(1, b.maxX - b.minX), bd = Math.max(1, b.maxY - b.minY); let sa = 0; for (let i = 0; i < b.poly.length; i++) { const p = b.poly[i], q = b.poly[(i + 1) % b.poly.length]; sa += p.x * q.y - q.x * p.y; } b.style = World.buildingStyle({}, b.poly.map(p => Math.round(p.x) + ',' + Math.round(p.y)).join(';'), { countryCode: territoryConfig?.countryCode, latitude: territoryConfig?.center?.latitude, longitude: territoryConfig?.center?.longitude, area: Math.abs(sa / 2), aspect: Math.max(bw, bd) / Math.min(bw, bd), height: b.h }); b.levels = b.levels || clamp(Math.round(b.h / 3), 1, 20); b.plan = World.roofPlan(b.poly, b.style.roofShape); b.roofH = b.plan.kind === 'flat' ? 0 : clamp(Math.max(1.7, (b.plan.across || 3) * .62), 1.4, 6.5); }
+  if (!b.style) { const bw = Math.max(1, b.maxX - b.minX), bd = Math.max(1, b.maxY - b.minY); let sa = 0; for (let i = 0; i < b.poly.length; i++) { const p = b.poly[i], q = b.poly[(i + 1) % b.poly.length]; sa += p.x * q.y - q.x * p.y; } b.style = World.buildingStyle({}, b.poly.map(p => Math.round(p.x) + ',' + Math.round(p.y)).join(';'), { countryCode: territoryConfig?.countryCode, latitude: territoryConfig?.center?.latitude, longitude: territoryConfig?.center?.longitude, area: Math.abs(sa / 2), aspect: Math.max(bw, bd) / Math.min(bw, bd), height: b.h }); b.levels = b.levels || clamp(Math.round(b.h / 3), 1, 20); }
   const st = b.style, sun = currentSun();
   const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
   let lod = World.buildingLOD(player ? Math.hypot(cx - player.x, cy - player.y) : 999);
   if (adaptiveScale < .72 && lod > 0) lod--;
-  const ground = b.poly.map(p => project(p));
-  const eave = b.poly.map(p => project(p, b.h));
-  // Ombre portée directionnelle + contact au sol.
+  if (!b._volumes) {
+    const result = World.buildingVolumes(b.poly, st.roofShape);
+    b._volumes = result.volumes.length ? result.volumes : [{
+      corners: b.poly, center: { x: cx, y: cy }, axis: { x: 1, y: 0 },
+      along: (b.maxX - b.minX) / 2, across: (b.maxY - b.minY) / 2, kind: 'flat', area: 1,
+      ridge: [{ x: cx, y: cy }, { x: cx, y: cy }]
+    }];
+    for (const vol of b._volumes) {
+      vol.roofH = vol.kind === 'flat' ? 0
+        : clamp(st.roofHeight || (st.roofLevels ? st.roofLevels * 2.6 : Math.max(1.7, vol.across * .62)), 1.4, 6.5);
+    }
+  }
+  // Ombre portée directionnelle sur l'empreinte réelle + contact au sol.
   if (sun.isDay && sun.z > .08) {
     const len = Math.min(52, b.h * .62 / Math.max(.3, sun.z));
     const ox = -sun.x * len, oy = -sun.y * len;
-    poly(b.poly.map(p => project({ x: p.x + ox, y: p.y + oy })), 'rgba(24,38,72,.30)'); // ombre franche dessin animé
+    poly(b.poly.map(p => project({ x: p.x + ox, y: p.y + oy })), 'rgba(24,38,72,.30)');
   }
-  poly(ground, 'rgba(7,23,20,.20)');
-  const centScreen = project({ x: cx, y: cy });
-  // Plus longue façade : porte d'entrée / garage des maisons.
-  if (b._doorEdge === undefined) {
-    let best = 0, bestLen = -1;
-    for (let i = 0; i < b.poly.length; i++) { const l = dist(b.poly[i], b.poly[(i + 1) % b.poly.length]); if (l > bestLen) { bestLen = l; best = i; } }
-    b._doorEdge = best;
-  }
+  poly(b.poly.map(p => project(p)), 'rgba(7,23,20,.20)');
   const night = !sun.isDay || sun.dusk;
-  for (let i = 0; i < b.poly.length; i++) {
-    const a = b.poly[i], c = b.poly[(i + 1) % b.poly.length], j = (i + 1) % b.poly.length;
+  const volumes = [...b._volumes].sort((a, c) => project(a.center).y - project(c.center).y);
+  volumes.forEach((vol, index) => drawVolume(b, vol, st, sun, lod, night, index === volumes.length - 1));
+}
+function drawVolume(b, vol, st, sun, lod, night, isMain) {
+  const polyPts = vol.corners;
+  const ground = polyPts.map(p => project(p));
+  const eave = polyPts.map(p => project(p, b.h));
+  const centScreen = project(vol.center);
+  let doorEdge = -1;
+  if (isMain) {
+    let bestLen = -1;
+    for (let i = 0; i < polyPts.length; i++) { const l = dist(polyPts[i], polyPts[(i + 1) % polyPts.length]); if (l > bestLen) { bestLen = l; doorEdge = i; } }
+  }
+  for (let i = 0; i < polyPts.length; i++) {
+    const a = polyPts[i], c = polyPts[(i + 1) % polyPts.length], j = (i + 1) % polyPts.length;
     const dx = c.x - a.x, dy = c.y - a.y, len = Math.hypot(dx, dy) || 1;
     let nx = dy / len, ny = -dx / len;
-    if (nx * ((a.x + c.x) / 2 - cx) + ny * ((a.y + c.y) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
+    if (nx * ((a.x + c.x) / 2 - vol.center.x) + ny * ((a.y + c.y) / 2 - vol.center.y) < 0) { nx = -nx; ny = -ny; }
     const shade = World.faceShade(nx, ny, sun);
     const face = [ground[i], ground[j], eave[j], eave[i]];
-    poly(face, lod >= 1 ? (b._facadePattern || (b._facadePattern = materialPattern(st.facadeMaterial, st.facadeColor))) : World.shadeHex(st.facadeColor, shade), 'rgba(22,34,40,.9)', Math.max(.9, z * .28)); // encrage manga
+    poly(face, lod >= 1 ? (b._facadePattern || (b._facadePattern = materialPattern(st.facadeMaterial, st.facadeColor))) : World.shadeHex(st.facadeColor, shade), 'rgba(22,34,40,.9)', Math.max(.9, z * .28));
     if (lod >= 1) shadeOverlay(face, shade);
     const midScreen = { x: (ground[i].x + ground[j].x) / 2, y: (ground[i].y + ground[j].y) / 2 };
-    const visible = midScreen.y >= centScreen.y - 3;
-    if (!visible || lod === 0) continue;
-    // Occlusion ambiante au pied du mur.
+    if (midScreen.y < centScreen.y - 3 || lod === 0) continue;
     poly(facadeQuad(a, c, 0, 1, 0, Math.min(1.2, b.h * .16)), 'rgba(10,18,16,.20)');
     const floors = Math.min(b.levels, 11);
     const glassColor = World.shadeHex('#39545e', .75 + shade * .35);
     const shutterColor = pickStableColor(st.seed);
     const floorH = b.h / Math.max(1, b.levels);
     let cols = clamp(Math.floor(len / 4.1), 1, 12);
-    const cap = lod === 2 ? 64 : 28;
+    const cap = lod === 2 ? 48 : 22;
     if (cols * floors > cap) cols = Math.max(1, Math.floor(cap / floors));
     const litWins = [], darkWins = [], sills = [], shutters = [];
     for (let floor = 0; floor < floors; floor++) {
@@ -501,18 +527,17 @@ function drawBuilding(b) {
       const y0 = floor * floorH + floorH * .34, y1 = floor * floorH + floorH * .78;
       for (let col = 0; col < cols; col++) {
         const t = (col + .5) / cols, half = .17 / cols;
-        if (floor === 0 && i === b._doorEdge && Math.abs(t - .5) < .6 / cols && (st.houseLike || st.groundUse === 'residential')) continue;
+        if (floor === 0 && i === doorEdge && Math.abs(t - .5) < .6 / cols && (st.houseLike || st.groundUse === 'residential')) continue;
         const lit = night && seeded01(st.seed, i * 4096 + floor * 64 + col) < st.litRatio;
         const win = facadeQuad(a, c, t - half, t + half, y0, y1);
         (lit ? litWins : darkWins).push(win);
         if (lod === 2) {
           sills.push(facadeQuad(a, c, t - half * 1.15, t + half * 1.15, y0 - .14, y0));
-          if (st.houseLike) { // volets
-            const shutter = shutterColor;
+          if (st.houseLike) {
             shutters.push(facadeQuad(a, c, t - half * 1.9, t - half * 1.05, y0, y1));
             shutters.push(facadeQuad(a, c, t + half * 1.05, t + half * 1.9, y0, y1));
           }
-          if (st.apartmentLike && floor >= 1 && col % 2 === 0) { // balcon : dalle + garde-corps
+          if (st.apartmentLike && floor >= 1 && col % 2 === 0) {
             const out = .85;
             const slab = [project({ x: lerp(a.x, c.x, t - half * 1.7) + nx * out, y: lerp(a.y, c.y, t - half * 1.7) + ny * out }, y0 - .18),
               project({ x: lerp(a.x, c.x, t + half * 1.7) + nx * out, y: lerp(a.y, c.y, t + half * 1.7) + ny * out }, y0 - .18),
@@ -528,7 +553,7 @@ function drawBuilding(b) {
     polyBatch(litWins, '#ffcf5e', 'rgba(90,58,16,.9)');
     polyBatch(sills, 'rgba(240,236,224,.75)');
     polyBatch(shutters, shutterColor);
-    if (lod === 2 && i === b._doorEdge) {
+    if (lod === 2 && i === doorEdge) {
       if (st.groundUse === 'shop' || st.groundUse === 'amenity' || st.groundUse === 'commercial') {
         poly(facadeQuad(a, c, .08, .92, .25, Math.min(2.7, b.h * .8)), night ? '#ffe3a1' : '#7fa8b5', 'rgba(24,38,42,.8)', 1);
         for (let k = 1; k < 5; k++) poly(facadeQuad(a, c, .08 + k * .168, .085 + k * .168, .25, Math.min(2.7, b.h * .8)), 'rgba(24,38,42,.7)');
@@ -543,113 +568,126 @@ function drawBuilding(b) {
       }
     }
   }
-  drawRoof(b, st, sun, lod, cx, cy);
+  drawVolumeRoof(b, vol, st, sun, lod, isMain);
 }
-function pickStableColor(seed) {
-  const colors = ['#5d7a6a', '#7a4a3a', '#4a6378', '#8a6d3b', '#6a5a7a', '#94524a'];
-  return colors[Math.abs(Math.round(seed)) % colors.length];
-}
-function drawRoof(b, st, sun, lod, cx, cy) {
-  const plan = b.plan || { kind: 'flat', ridge: null };
+/*
+ * Toit simple d'un volume rectangulaire : 2 pans (pignons verticaux),
+ * 4 pans (croupes) ou plat à acrotère. Encrage uniquement faîtage,
+ * arêtiers, égouts et pignons — aucun trait de triangulation.
+ */
+function drawVolumeRoof(b, vol, st, sun, lod, isMain) {
   const roofFill = lod >= 1 ? (b._roofPattern || (b._roofPattern = materialPattern(st.roofMaterial, st.roofColor))) : st.roofColor;
   const upShade = sun.isDay ? .82 + Math.max(0, sun.z) * .38 : .72;
-  // Maillage exact de l'empreinte (voir World.roofMesh) : aucun pan
-  // croisé, couverture complète, débord régulier. Mis en cache par
-  // niveau de détail, régénéré seulement si le LOD change.
-  b._roofMeshes = b._roofMeshes || {};
-  const mesh = b._roofMeshes[lod] || (b._roofMeshes[lod] = World.roofMesh(
-    b.poly, plan.kind, b.roofH,
-    lod === 2 ? { stepU: 3, stepV: 2.4 } : lod === 1 ? { stepU: 5, stepV: 4 } : { stepU: 9, stepV: 7 }
-  ));
-  if (mesh.kind === 'flat' || b.roofH <= 0) {
-    const eave = mesh.outline.map(p => project(p, b.h));
+  const axis = vol.axis, perp = { x: -axis.y, y: axis.x };
+  const over = .35;
+  const corner = (alongSign, acrossSign, lift) => {
+    const p = {
+      x: vol.center.x + axis.x * (vol.along + over) * alongSign + perp.x * (vol.across + over) * acrossSign,
+      y: vol.center.y + axis.y * (vol.along + over) * alongSign + perp.y * (vol.across + over) * acrossSign
+    };
+    return project(p, b.h + (lift || 0));
+  };
+  const ink = (a, c, width) => {
+    ctx.strokeStyle = 'rgba(18,28,34,.92)'; ctx.lineWidth = width; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y); ctx.stroke();
+  };
+  if (vol.kind === 'flat' || !(vol.roofH > 0)) {
+    const eave = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
     poly(eave, roofFill, 'rgba(22,34,40,.95)', Math.max(1.2, z * .42));
     if (lod >= 1) shadeOverlay(eave, upShade);
-    // Acrotère : liseré intérieur relevé, décalage régulier du mur.
-    const inner = World.offsetPolygon(b.poly, -.4).map(p => project(p, b.h + .28));
-    ctx.beginPath();
-    inner.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-    ctx.closePath(); ctx.strokeStyle = 'rgba(235,228,210,.55)'; ctx.lineWidth = Math.max(1, z * .35); ctx.stroke();
-    if (lod === 2) drawRoofDetails(b, st, sun, cx, cy, null);
+    const inner = [[-.92, -.92], [.92, -.92], [.92, .92], [-.92, .92]].map(([sa, sc]) => {
+      const p = { x: vol.center.x + axis.x * vol.along * sa + perp.x * vol.across * sc, y: vol.center.y + axis.y * vol.along * sa + perp.y * vol.across * sc };
+      return project(p, b.h + .28);
+    });
+    ctx.beginPath(); inner.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
+    ctx.strokeStyle = 'rgba(235,228,210,.55)'; ctx.lineWidth = Math.max(1, z * .35); ctx.stroke();
+    if (lod === 2 && isMain) drawFlatRoofDetails(b, st, vol);
     return;
   }
-  // Remplissage sous le bord du toit : pignons verticaux en 2 pans,
-  // fascia sous le débord. Chaque segment du bord subdivisé est fermé
-  // entre le haut du mur et la hauteur réelle du toit à cet endroit.
-  for (const seg of mesh.boundary) {
-    if (Math.max(seg.a.h, seg.b.h) < .04) continue;
-    const quad = [
-      project(seg.a, b.h), project(seg.b, b.h),
-      project(seg.b, b.h + seg.b.h), project(seg.a, b.h + seg.a.h)
-    ];
-    poly(quad, plan.kind === 'hipped' ? roofFill : st.facadeColor, 'rgba(40,52,50,.45)', .6);
+  const roofH = vol.roofH;
+  const ridgeHalf = vol.kind === 'hipped' ? Math.max(0, vol.along - vol.across) : vol.along + over;
+  const ridgePt = sign => project({
+    x: vol.center.x + axis.x * ridgeHalf * sign,
+    y: vol.center.y + axis.y * ridgeHalf * sign
+  }, b.h + roofH);
+  const ridge = [ridgePt(-1), ridgePt(1)];
+  const eaves = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
+  // Faces : deux grands pans + pignons (2 pans) ou croupes (4 pans),
+  // triées de loin en près pour la projection 2,5D.
+  const faces = [];
+  const addFace = (pts, normal, fill) => {
+    faces.push({ pts, normal, fill: fill || roofFill, depth: pts.reduce((s, p) => s + p.y, 0) / pts.length });
+  };
+  addFace([eaves[0], eaves[1], ridge[1], ridge[0]], { x: -perp.x, y: -perp.y });
+  addFace([eaves[2], eaves[3], ridge[0], ridge[1]], { x: perp.x, y: perp.y });
+  if (vol.kind === 'hipped') {
+    addFace([eaves[1], eaves[2], ridge[1]], { x: axis.x, y: axis.y });
+    addFace([eaves[3], eaves[0], ridge[0]], { x: -axis.x, y: -axis.y });
+  } else {
+    // Pignons verticaux couleur façade, sous le débord.
+    const gable = sign => {
+      const base0 = corner(sign, -1), base1 = corner(sign, 1);
+      const wall0 = project({ x: vol.center.x + axis.x * vol.along * sign - perp.x * vol.across, y: vol.center.y + axis.y * vol.along * sign - perp.y * vol.across }, b.h);
+      const wall1 = project({ x: vol.center.x + axis.x * vol.along * sign + perp.x * vol.across, y: vol.center.y + axis.y * vol.along * sign + perp.y * vol.across }, b.h);
+      const apex = project({ x: vol.center.x + axis.x * vol.along * sign, y: vol.center.y + axis.y * vol.along * sign }, b.h + roofH);
+      addFace([wall0, wall1, apex], { x: axis.x * sign, y: axis.y * sign }, st.facadeColor);
+      return { base0, base1, apex };
+    };
+    vol._gables = [gable(-1), gable(1)];
   }
-  // Faces triées de loin en près (profondeur au sol projetée).
-  const drawn = mesh.faces.map(face => {
-    const pts = face.pts.map(p => project(p, b.h + p.h));
-    const depth = face.pts.reduce((sum, p) => sum + project(p).y, 0) / face.pts.length;
-    return { face, pts, depth };
-  }).sort((a, b2) => a.depth - b2.depth);
-  for (const { face, pts } of drawn) {
-    poly(pts, roofFill);
-    if (lod >= 1) {
-      const n = face.normal;
-      const slopeShade = Math.hypot(n.x, n.y) < .08 ? upShade
-        : World.faceShade(n.x, n.y, sun) * (0.72 + upShade * .34);
-      shadeOverlay(pts, slopeShade);
-    }
+  faces.sort((a, c) => a.depth - c.depth);
+  for (const face of faces) {
+    poly(face.pts, face.fill);
+    if (lod >= 1) shadeOverlay(face.pts, World.faceShade(face.normal.x, face.normal.y, sun) * (0.72 + upShade * .34));
   }
-  // Encrage : bord du toit et vraies arêtes de changement de pente.
-  ctx.strokeStyle = 'rgba(18,28,34,.92)';
-  ctx.lineCap = 'round';
-  for (const edge of mesh.creases) {
-    const a = project(edge.a, b.h + edge.a.h), c = project(edge.b, b.h + edge.b.h);
-    ctx.lineWidth = edge.boundary ? Math.max(1.3, z * .5) : Math.max(1, z * .38);
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y); ctx.stroke();
+  // Encrage net : égouts, faîtage, arêtiers ou rampants de pignon.
+  for (let i = 0; i < 4; i++) ink(eaves[i], eaves[(i + 1) % 4], Math.max(1.3, z * .5));
+  ink(ridge[0], ridge[1], Math.max(1.2, z * .46));
+  if (vol.kind === 'hipped') {
+    ink(eaves[1], ridge[1], Math.max(1, z * .38)); ink(eaves[2], ridge[1], Math.max(1, z * .38));
+    ink(eaves[3], ridge[0], Math.max(1, z * .38)); ink(eaves[0], ridge[0], Math.max(1, z * .38));
+  } else if (vol._gables) {
+    for (const g of vol._gables) { ink(g.base0, g.apex, Math.max(1, z * .38)); ink(g.base1, g.apex, Math.max(1, z * .38)); }
   }
-  if (lod === 2) drawRoofDetails(b, st, sun, cx, cy, mesh);
+  if (lod === 2 && isMain) drawPitchedRoofDetails(b, st, sun, vol);
 }
-function drawRoofDetails(b, st, sun, cx, cy, mesh) {
-  const plan = b.plan || { kind: 'flat', ridge: null };
-  const seed = st.seed;
+function drawFlatRoofDetails(b, st, vol) {
+  const seed = st.seed, cx = vol.center.x, cy = vol.center.y;
   const boxAt = (x, y, w, d, h, color) => {
     const pts = [{ x: x - w / 2, y: y - d / 2 }, { x: x + w / 2, y: y - d / 2 }, { x: x + w / 2, y: y + d / 2 }, { x: x - w / 2, y: y + d / 2 }];
     const ground = pts.map(p => project(p, b.h)), top = pts.map(p => project(p, b.h + h));
     for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; poly([ground[i], ground[j], top[j], top[i]], World.shadeHex(color, i % 2 ? .78 : .95)); }
     poly(top, World.shadeHex(color, 1.12), 'rgba(30,38,40,.5)', .7);
   };
-  if (!plan) { // toit plat : bloc technique, panneaux solaires, cheminée
-    if (seeded01(seed, 1000) < .8) boxAt(cx + (seeded01(seed, 1017) - .5) * (b.maxX - b.minX) * .4, cy + (seeded01(seed, 1034) - .5) * (b.maxY - b.minY) * .4, 2.4, 1.8, 1.1, '#9aa0a2');
-    if (seeded01(seed, 1051) < .5) {
-      const w = Math.min(7, (b.maxX - b.minX) * .45), d = Math.min(4, (b.maxY - b.minY) * .35);
-      const pts = [{ x: cx - w / 2, y: cy + d / 2 }, { x: cx + w / 2, y: cy + d / 2 }, { x: cx + w / 2, y: cy - d / 2 }, { x: cx - w / 2, y: cy - d / 2 }]
-        .map(p => project(p, b.h + .45));
-      poly(pts, '#274b6e', 'rgba(180,215,240,.7)', 1);
-      ctx.strokeStyle = 'rgba(160,200,235,.55)'; ctx.lineWidth = .8;
-      for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(lerp(pts[0].x, pts[1].x, k / 4), lerp(pts[0].y, pts[1].y, k / 4)); ctx.lineTo(lerp(pts[3].x, pts[2].x, k / 4), lerp(pts[3].y, pts[2].y, k / 4)); ctx.stroke(); }
-    }
-    if (st.houseLike || seeded01(seed, 1068) < .4) boxAt(cx + (b.maxX - b.minX) * .22, cy - (b.maxY - b.minY) * .18, .8, .8, 1.5, '#96604c');
-    return;
+  if (seeded01(seed, 1000) < .8) boxAt(cx + (seeded01(seed, 1017) - .5) * vol.along, cy + (seeded01(seed, 1034) - .5) * vol.across, 2.4, 1.8, 1.1, '#9aa0a2');
+  if (seeded01(seed, 1051) < .5) {
+    const w = Math.min(7, vol.along * .9), d = Math.min(4, vol.across * .8);
+    const pts = [{ x: cx - w / 2, y: cy + d / 2 }, { x: cx + w / 2, y: cy + d / 2 }, { x: cx + w / 2, y: cy - d / 2 }, { x: cx - w / 2, y: cy - d / 2 }]
+      .map(p => project(p, b.h + .45));
+    poly(pts, '#274b6e', 'rgba(180,215,240,.7)', 1);
   }
-  // Toit en pente : cheminée sur le faîtage, fenêtre de toit, panneaux.
-  const ridgePt = mesh && mesh.apex ? mesh.apex : { x: cx, y: cy, h: b.roofH };
+  if (st.houseLike || seeded01(seed, 1068) < .4) boxAt(cx + vol.along * .45, cy - vol.across * .4, .8, .8, 1.5, '#96604c');
+}
+function drawPitchedRoofDetails(b, st, sun, vol) {
+  const seed = st.seed;
+  const axis = vol.axis, perp = { x: -axis.y, y: axis.x };
+  const ridgeHalf = vol.kind === 'hipped' ? Math.max(0, vol.along - vol.across) : vol.along * .8;
+  const ridgeAt = t => ({ x: vol.center.x + axis.x * ridgeHalf * (t * 2 - 1), y: vol.center.y + axis.y * ridgeHalf * (t * 2 - 1) });
   if (st.houseLike || seeded01(seed, 1068) < .55) {
-    const base = b.h + (ridgePt.h || b.roofH);
-    const pts = [{ x: ridgePt.x - .4, y: ridgePt.y - .4 }, { x: ridgePt.x + .4, y: ridgePt.y - .4 }, { x: ridgePt.x + .4, y: ridgePt.y + .4 }, { x: ridgePt.x - .4, y: ridgePt.y + .4 }];
+    const c = ridgeAt(.72), base = b.h + vol.roofH;
+    const pts = [{ x: c.x - .4, y: c.y - .4 }, { x: c.x + .4, y: c.y - .4 }, { x: c.x + .4, y: c.y + .4 }, { x: c.x - .4, y: c.y + .4 }];
     const ground = pts.map(p => project(p, base - .5)), top = pts.map(p => project(p, base + 1.15));
     for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; poly([ground[i], ground[j], top[j], top[i]], World.shadeHex('#96604c', i % 2 ? .75 : .95)); }
     poly(top, '#5c4a40', 'rgba(30,24,20,.6)', .7);
   }
   const slopeQuad = (side, t0, t1, f0, f1, lift) => {
-    const normal = { x: -plan.axis.y * side, y: plan.axis.x * side };
     const at = (t, f) => {
-      const rx = lerp(plan.ridge[0].x, plan.ridge[1].x, t), ry = lerp(plan.ridge[0].y, plan.ridge[1].y, t);
-      return project({ x: rx + normal.x * plan.across * f, y: ry + normal.y * plan.across * f }, b.h + b.roofH * (1 - f) + lift);
+      const r = ridgeAt(t);
+      return project({ x: r.x + perp.x * side * vol.across * f, y: r.y + perp.y * side * vol.across * f }, b.h + vol.roofH * (1 - f) + lift);
     };
     return [at(t0, f0), at(t1, f0), at(t1, f1), at(t0, f1)];
   };
-  if (!plan.ridge || (mesh && mesh.coverage < .8) || !inPoly(plan.ridge[0], b.poly) || !inPoly(plan.ridge[1], b.poly)) return;
-  const sunSide = (-plan.axis.y * sun.x + plan.axis.x * sun.y) >= 0 ? 1 : -1;
+  const sunSide = (perp.x * sun.x + perp.y * sun.y) >= 0 ? 1 : -1;
   if (seeded01(seed, 1102) < .65) poly(slopeQuad(sunSide, .42, .58, .3, .62, .06), nightGlass(sun), 'rgba(220,232,238,.65)', .8);
   if (seeded01(seed, 1051) < .42) {
     const panel = slopeQuad(sunSide, .14, .4, .22, .72, .09);
@@ -658,7 +696,6 @@ function drawRoofDetails(b, st, sun, cx, cy, mesh) {
     for (let k = 1; k < 3; k++) { ctx.beginPath(); ctx.moveTo(lerp(panel[0].x, panel[1].x, k / 3), lerp(panel[0].y, panel[1].y, k / 3)); ctx.lineTo(lerp(panel[3].x, panel[2].x, k / 3), lerp(panel[3].y, panel[2].y, k / 3)); ctx.stroke(); }
   }
 }
-function nightGlass(sun) { return sun.isDay && !sun.dusk ? '#4d6d7a' : '#ffd98a'; }
 function carDraw(p,isPlayer=false){let a=p.a,ax=Math.cos(a),ay=Math.sin(a),bx=-ay,by=ax,road=roadAt(p),baseHeight=road?road.layer*4:0,roll=isPlayer?p.roll:null,rollT=roll?clamp(roll.elapsed/roll.duration,0,1):0,rollLift=roll?Math.sin(rollT*Math.PI)*roll.lift:0,rollAngle=roll?roll.spin*(rollT*rollT*(3-2*rollT)):0,carProject=(q,h=0)=>{let point=project(q,baseHeight+h+rollLift);if(!roll)return point;const center=project(p,baseHeight+rollLift),dx=point.x-center.x,dy=point.y-center.y,c=Math.cos(rollAngle),sn=Math.sin(rollAngle);return{x:center.x+dx*c-dy*sn,y:center.y+dx*sn+dy*c}},spec=isPlayer?cars[save.car]:null,kind=spec?.kind;let pts=(len,w,h,dx=0)=>[[-len+dx,-w],[len+dx,-w],[len+dx,w],[-len+dx,w]].map(([l,s])=>carProject({x:p.x+ax*l+bx*s,y:p.y+ay*l+by*s},h)),shadowPts=(len,w,dx=0)=>[[-len+dx,-w],[len+dx,-w],[len+dx,w],[-len+dx,w]].map(([l,s])=>project({x:p.x+ax*l+bx*s,y:p.y+ay*l+by*s},baseHeight));let color=isPlayer?spec.color:p.color,truck=kind==='fire';ctx.shadowBlur=2*z;ctx.shadowColor='#0008';poly(shadowPts(truck?3.15:2.6,truck?1.38:1.3),'#0007');ctx.shadowBlur=0;poly(pts(truck?3.0:2.45,truck?1.28:1.15,.65),color,'#102123',Math.max(.7,z*.25));if(truck){poly(pts(1.05,1.0,1.55,1.45),'#f4f0e5','#28383a',.8);poly(pts(2.05,1.22,1.48,-.55),'#d94335','#792d2a',.7);poly(pts(2.0,1.235,.92,-.55),'#f0c64a',null);poly(pts(.78,.86,1.68,1.55),'#8fb8c0','#243d43',.7)}else{poly(pts(1.05,.86,1.35,-.3),'#335059','#152a30',.7);poly(pts(.55,.82,1.45,-.48),'#adc8c8');if(kind==='police'){poly(pts(2.1,1.17,.82,0),'#f7f8f8',null);poly(pts(1.55,1.19,.9,0),'#2459a8',null);poly(pts(.82,.88,1.4,-.25),'#243e58','#152a30',.7)}}for(let side of [-1,1]){let q=carProject({x:p.x+ax*(truck?2.65:2.15)+bx*side*(truck?1.02:.78),y:p.y+ay*(truck?2.65:2.15)+by*side*(truck?1.02:.78)},.85);ctx.fillStyle='#fffbcc';ctx.fillRect(q.x-z*.26,q.y-z*.25,z*.55,z*.55);let t=carProject({x:p.x-ax*(truck?2.65:2.15)+bx*side*(truck?1.02:.78),y:p.y-ay*(truck?2.65:2.15)+by*side*(truck?1.02:.78)},.75);ctx.fillStyle='#ff4f47';ctx.fillRect(t.x-z*.25,t.y-z*.25,z*.52,z*.52)}if(p.type==='cop'||kind==='police'||kind==='fire'){let q=carProject(p,truck?1.8:1.62);ctx.fillStyle=Math.floor(elapsed*8)%2?'#ef4a42':'#438cff';ctx.shadowBlur=9;ctx.shadowColor=ctx.fillStyle;ctx.fillRect(q.x-z*.95,q.y-z*.55,z*1.9,z*1.1);ctx.shadowBlur=0}if(isPlayer){let q=carProject(p,2);ctx.strokeStyle='#71f3d9';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(q.x,q.y,8*z,0,TAU);ctx.stroke()}}
 function marker(p){let q=project(p);if(q.x<25||q.x>W-25||q.y<85||q.y>H-25){q={x:clamp(q.x,32,W-32),y:clamp(q.y,95,H-35)}}ctx.strokeStyle='#7bf4d5';ctx.fillStyle='#7bf4d51b';ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(q.x,q.y,14*z,9*z,0,0,TAU);ctx.fill();ctx.stroke();ctx.fillStyle='#7bf4d5';ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.fillText('◆ '+Math.round(dist(player,p))+' m',q.x,q.y-15*z)}
 function render(){ctx.setTransform(dpr,0,0,dpr,0,0);let isTop=save.camera==='top',isClose=save.camera==='close',isFirst=save.camera==='first',isRear=save.camera==='rear',isRally=save.camera==='oblique',targetZoom=isTop?2.0:isClose?8.0:isFirst?7.2:isRally?12.5:6.4;let scale=isRally?.82:clamp(Math.min(W,H)/680,.62,1.28);z=targetZoom*scale;tilt=isTop?1:isRally?.58:isFirst?.66:.72;let forwardX=Math.cos(player.a),forwardY=Math.sin(player.a),cameraX=(isFirst||isRally)?player.x+forwardX*(isRally?9.5:5):isRear?player.x-forwardX*9.5:player.x,cameraY=(isFirst||isRally)?player.y+forwardY*(isRally?9.5:5):isRear?player.y-forwardY*9.5:player.y;cam.x=lerp(cam.x,cameraX,isRally?.12:.18);cam.y=lerp(cam.y,cameraY,isRally?.12:.18);cr=(isFirst||isRally||isRear)?-Math.sin(player.a):1;sr=(isFirst||isRally||isRear)?-Math.cos(player.a):0;ctx.fillStyle='#426458';ctx.fillRect(0,0,W,H);const bound=map.bounds;let grass=project({x:bound.minX-40,y:bound.minY-40});let end=project({x:bound.maxX+40,y:bound.maxY+40});ctx.fillStyle='#71836a';ctx.fillRect(grass.x,grass.y,end.x-grass.x,end.y-grass.y);
