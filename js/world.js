@@ -287,7 +287,7 @@
   // ---- Persistance des tuiles streamées ------------------------------------
   // Clé stable par emprise géographique de la tuile (arrondie à ~1 m).
   function tileCacheKey(geoBounds) {
-    return 'tile:' + geoBounds.map(v => Number(v).toFixed(5)).join(',');
+    return 'tile2:' + geoBounds.map(v => Number(v).toFixed(5)).join(',');
   }
   /*
    * Élagage du cache tuiles : entrées {key,cachedAt,bytes}. Renvoie les clés
@@ -421,6 +421,11 @@
       return hash01(seed + ':pans') < .55 ? 'gabled' : 'hipped';
     };
     let roofShape = pitchedByDefault ? pitchedShape() : 'flat';
+    // Hauteur de toit mesurée (IGN : altitude max-min du toit) : un
+    // faîtage net prouve la pente, une différence nulle prouve le plat.
+    const measuredRoofHeight = Number(t['roof:height']) || 0;
+    if (!t['roof:shape'] && measuredRoofHeight >= .8 && !tower) roofShape = pitchedShape();
+    if (!t['roof:shape'] && t['roof:height'] != null && measuredRoofHeight <= .25) roofShape = 'flat';
     roofShape = normalizeRoofShape(t['roof:shape'], roofShape);
     // Matériau par défaut selon le lieu : tuiles terre cuite dans le
     // Sud-Ouest (Pau), ardoise au nord/ouest de la France, zinc pour
@@ -455,14 +460,17 @@
     };
     // Provenance façon OpenGeoWorld : mapped = tag OSM présent,
     // generated = déduit/deviné par le jeu (désactivable à terme).
+    const ign = ctx.source === 'IGN' || t['source:building'] === 'IGN BD TOPO';
     const provenance = {
       facadeColor: parseCssColor(t['building:colour'] || t['building:color']) ? 'mapped' : 'generated',
       roofColor: parseCssColor(t['roof:colour'] || t['roof:color']) ? 'mapped' : 'generated',
       facadeMaterial: t['building:material'] ? 'mapped' : 'generated',
       roofMaterial: t['roof:material'] ? 'mapped' : 'generated',
-      roofShape: t['roof:shape'] ? 'mapped' : 'generated',
-      levels: levels ? 'mapped' : 'estimated',
-      height: Number(t.height) ? 'measured' : levels ? 'estimated' : 'generated'
+      roofShape: t['roof:shape'] ? 'mapped' : measuredRoofHeight >= .8 || (t['roof:height'] != null && measuredRoofHeight <= .25) ? 'measured' : 'generated',
+      levels: levels ? (ign ? 'measured' : 'mapped') : 'estimated',
+      height: Number(t.height) ? 'measured' : levels ? 'estimated' : 'generated',
+      type: ign && type !== 'yes' ? 'mapped' : type !== 'yes' ? 'mapped' : 'generated',
+      footprint: ign ? 'measured' : 'mapped'
     };
     return {
       type, seed: stableHash(seed), levels, roofLevels, houseLike, apartmentLike, commercial, church, small, provenance,
@@ -1003,7 +1011,130 @@
   }
 
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD };
+  // ---- IGN BD TOPO (France) ----------------------------------------------
+  // Codes matériaux des fichiers fonciers repris par la BD TOPO :
+  // premier chiffre = famille dominante. Toiture : 1 tuiles, 2 ardoises,
+  // 3 zinc/aluminium, 4 béton (souvent plat). Murs : 1 pierre, 2 brique,
+  // 3 béton/parpaing, 4 bois. 0/9 = indéterminé ou autre.
+  function ignRoofMaterial(code) {
+    const first = String(code || '').trim().charAt(0);
+    return { '1': 'tiles', '2': 'slate', '3': 'metal', '4': 'concrete' }[first] || '';
+  }
+  function ignWallMaterial(code) {
+    const first = String(code || '').trim().charAt(0);
+    return { '1': 'stone', '2': 'brick', '3': 'concrete', '4': 'wood' }[first] || '';
+  }
+  // Attributs BD TOPO -> tags façon OSM consommés par buildingStyle().
+  function ignBuildingTags(props) {
+    const p = props || {};
+    const strip = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const nature = strip(p.nature), usage = strip(p.usage_1), usage2 = strip(p.usage_2);
+    const levels = Math.round(Number(p.nombre_d_etages) || 0);
+    const dwellings = Math.round(Number(p.nombre_de_logements) || 0);
+    let type = 'yes';
+    if (/eglise|chapelle|cathedrale|mosquee|temple|synagogue/i.test(nature) || /religieux/i.test(usage)) type = 'church';
+    else if (/serre/i.test(nature)) type = 'greenhouse';
+    else if (/tribune|sportif/i.test(nature + ' ' + usage)) type = 'sports_hall';
+    else if (/silo/i.test(nature)) type = 'industrial';
+    else if (/chateau/i.test(nature)) type = 'house';
+    else if (/annexe/i.test(usage)) type = p.construction_legere ? 'shed' : 'garage';
+    else if (/agricole/i.test(usage)) type = 'barn';
+    else if (/industriel/i.test(usage)) type = 'industrial';
+    else if (/commercial/i.test(usage)) type = 'commercial';
+    else if (/residentiel/i.test(usage)) type = (levels >= 4 || dwellings >= 4) ? 'apartments' : 'residential';
+    else if (/industriel, agricole ou commercial/i.test(nature)) type = 'industrial';
+    const tags = { building: type, 'source:building': 'IGN BD TOPO' };
+    if (p.cleabs) tags['ign:cleabs'] = String(p.cleabs);
+    if (p.usage_1) tags['ign:usage'] = String(p.usage_1);
+    if (p.nature) tags['ign:nature'] = String(p.nature);
+    const height = Number(p.hauteur);
+    if (Number.isFinite(height) && height > 0) tags.height = String(height);
+    if (levels > 0) tags['building:levels'] = String(levels);
+    const roofMat = ignRoofMaterial(p.materiaux_de_la_toiture);
+    if (roofMat) tags['roof:material'] = roofMat;
+    const wallMat = ignWallMaterial(p.materiaux_des_murs);
+    if (wallMat) tags['building:material'] = wallMat;
+    // Hauteur de toit mesurée : écart altitude max/min du toit.
+    const altMin = Number(p.altitude_minimale_toit), altMax = Number(p.altitude_maximale_toit);
+    if (Number.isFinite(altMin) && Number.isFinite(altMax) && altMax >= altMin) {
+      tags['roof:height'] = String(Math.round((altMax - altMin) * 10) / 10);
+    }
+    if (/commercial/i.test(usage2) && type === 'residential') tags.shop = 'yes';
+    return tags;
+  }
+  // GeoJSON BD TOPO (MultiPolygon 3D) -> éléments façon Overpass.
+  // Un élément par polygone extérieur ; les trous (cours) sont ignorés,
+  // la géométrie globale simplifiée du rendu n'en a pas besoin.
+  function ignBuildingsToElements(features) {
+    const elements = [], seen = new Set();
+    for (const feature of features || []) {
+      const geom = feature?.geometry;
+      if (!geom) continue;
+      const polygons = geom.type === 'MultiPolygon' ? geom.coordinates
+        : geom.type === 'Polygon' ? [geom.coordinates] : [];
+      const tags = ignBuildingTags(feature.properties);
+      polygons.forEach((polygon, index) => {
+        const ring = Array.isArray(polygon) ? polygon[0] : null;
+        if (!Array.isArray(ring) || ring.length < 4) return;
+        const geometry = ring
+          .filter(c => Array.isArray(c) && Number.isFinite(Number(c[0])) && Number.isFinite(Number(c[1])))
+          .map(c => ({ lat: Number(c[1]), lon: Number(c[0]) }));
+        if (geometry.length < 4) return;
+        const id = (tags['ign:cleabs'] || 'ign') + ':' + index;
+        if (seen.has(id)) return;
+        seen.add(id);
+        elements.push({ type: 'way', id, tags: { ...tags }, geometry });
+      });
+    }
+    return elements;
+  }
+  /*
+   * Fusion IGN prioritaire : les bâtiments OSM sont remplacés par les
+   * empreintes IGN, mais un commerce/équipement/nom OSM proche est
+   * reporté sur le bâtiment IGN correspondant (rez-de-chaussée vivant).
+   * Sans bâtiment IGN, les éléments OSM sont conservés tels quels.
+   */
+  function mergeIgnBuildings(osmElements, ignElements) {
+    const ign = (ignElements || []).filter(e => e.tags?.building);
+    if (!ign.length) return (osmElements || []).slice();
+    const others = (osmElements || []).filter(e => !e.tags?.building);
+    const centroid = geometry => {
+      let lat = 0, lon = 0;
+      for (const p of geometry) { lat += p.lat; lon += p.lon; }
+      return { lat: lat / geometry.length, lon: lon / geometry.length };
+    };
+    // Grille ~64 m en degrés pour retrouver le bâtiment IGN d'un commerce.
+    const cell = .0006, grid = new Map();
+    for (const element of ign) {
+      const c = centroid(element.geometry);
+      const key = Math.floor(c.lon / cell) + ',' + Math.floor(c.lat / cell);
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push({ element, c });
+    }
+    for (const osm of osmElements || []) {
+      const t = osm.tags || {};
+      if (!t.building || !(t.shop || t.amenity || t.name)) continue;
+      const c = centroid(osm.geometry || []);
+      if (!Number.isFinite(c.lat)) continue;
+      let best = null, bestDist = Infinity;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const key = (Math.floor(c.lon / cell) + dx) + ',' + (Math.floor(c.lat / cell) + dy);
+        for (const candidate of grid.get(key) || []) {
+          const d = Math.hypot((candidate.c.lon - c.lon) * .73, candidate.c.lat - c.lat);
+          if (d < bestDist) { bestDist = d; best = candidate.element; }
+        }
+      }
+      if (best && bestDist < .00045) { // ~50 m
+        if (t.shop && !best.tags.shop) best.tags.shop = t.shop;
+        if (t.amenity && !best.tags.amenity) best.tags.amenity = t.amenity;
+        if (t.name && !best.tags.name) best.tags.name = t.name;
+      }
+    }
+    return [...others, ...ign];
+  }
+
+
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);
