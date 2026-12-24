@@ -630,21 +630,38 @@
    * Coordonnées monde : x vers l'est, y vers le sud. Le vecteur pointe
    * vers le soleil ; elevation < 0 la nuit.
    */
-  function sunVector(hour, latitude) {
-    const h = ((Number(hour) || 0) % 24 + 24) % 24;
-    const lat = Math.max(-70, Math.min(70, Number(latitude) || 43));
-    const dayAngle = (h - 6) / 12 * Math.PI; // 6h lever, 18h coucher (approx.)
-    const maxElevation = Math.max(.18, (72 - Math.abs(lat - 12)) * Math.PI / 180);
-    const elevation = Math.sin(dayAngle) * maxElevation;
-    const hemisphere = lat < 0 ? -1 : 1;
-    const azimuth = Math.PI + (h - 12) / 12 * Math.PI * hemisphere; // midi au sud (nord)
-    const cosEl = Math.cos(Math.max(-.2, Math.min(1.2, elevation)));
+  function sunVector(hour, latitude, dayOfYear, solarOffsetHours) {
+    // solarOffsetHours = longitude/15 - décalage UTC du fuseau :
+    // à Pau en été, 21 h civile ≈ 19 h solaire, encore clair.
+    const h = ((Number(hour) || 0) + (Number(solarOffsetHours) || 0) % 24 + 24) % 24;
+    const latDeg = Math.max(-85, Math.min(85, Number(latitude) || 0));
+    const lat = latDeg * Math.PI / 180;
+    // Déclinaison solaire selon le jour de l'année (défaut : équinoxe,
+    // comportement historique proche).
+    const doy = Number.isFinite(Number(dayOfYear)) && dayOfYear != null
+      ? Math.max(1, Math.min(366, Number(dayOfYear))) : 80;
+    const decl = -23.44 * Math.PI / 180 *
+      Math.cos(2 * Math.PI * (doy + 10) / 365);
+    const hourAngle = (h - 12) * 15 * Math.PI / 180;
+    const sinEl = Math.sin(lat) * Math.sin(decl) +
+      Math.cos(lat) * Math.cos(decl) * Math.cos(hourAngle);
+    const elevation = Math.asin(Math.max(-1, Math.min(1, sinEl)));
+    // Azimut depuis le nord, sens horaire ; midi au sud dans
+    // l'hémisphère nord, au nord dans l'hémisphère sud.
+    const cosAz = (Math.sin(decl) - Math.sin(elevation) * Math.sin(lat)) /
+      Math.max(.0001, Math.cos(elevation) * Math.cos(lat));
+    let azimuth = Math.acos(Math.max(-1, Math.min(1, cosAz)));
+    if (hourAngle > 0) azimuth = 2 * Math.PI - azimuth;
+    const cosEl = Math.cos(elevation);
     return {
+      // Monde : x est, y sud. Le vecteur pointe vers le soleil.
       x: Math.sin(azimuth) * cosEl,
       y: -Math.cos(azimuth) * cosEl,
       z: Math.sin(elevation),
       elevation,
-      isDay: elevation > .02,
+      azimuth,
+      declination: decl,
+      isDay: elevation > -.01,
       dusk: Math.abs(elevation) <= .16
     };
   }
@@ -1443,7 +1460,11 @@
     const driftCar = spec.drift == null ? 1 : spec.drift;    // >1 : glisse facile
     const boostCar = spec.boostPower == null ? 1 : spec.boostPower;
     const road = !env || env.road !== false;
-    const rain = !!(env && env.rain);
+    // Adhérence de surface : 1 sec, ~0,78 pluie, ~0,58 neige,
+    // ~0,42 verglas. env.rain historique = pluie modérée.
+    const grip = clampN(env && env.grip != null ? Number(env.grip)
+      : (env && env.rain ? .78 : 1), .35, 1);
+    const rain = grip < .92;
     const roll = !!(env && env.roll);
     // Pente réelle dans le sens de marche (>0 montée) : la gravité
     // freine en montée, pousse en descente, plafond adapté en descente.
@@ -1471,8 +1492,8 @@
     // hystérésis, sortie au recentrage ou au contre-braquage. L'état
     // (assistDrift/assistSign/assistTimer) transite par state/retour.
     const assistEnabled = !roll && !!(input && input.assistDrift);
-    const assistEntrySteer = rain ? .70 : .78;
-    const assistEntrySpeed = rain ? 12 : 14;
+    const assistEntrySteer = .78 - (1 - grip) * .28;
+    const assistEntrySpeed = 14 - (1 - grip) * 7;
     let assistSign = Math.sign(Number(state?.assistSign) || 0);
     let assistTimer = Math.max(0, Number(state?.assistTimer) || 0);
     let assistActive = assistEnabled && !!(state && state.assistDrift) && assistSign !== 0;
@@ -1499,7 +1520,7 @@
     // --- Cap : un peu plus vif en dérive, contre-braquage stabilisateur.
     const speedFactor = .62 + .38 * clampN(speed0 / 22, 0, 1);
     let yaw = Math.sign(steer) * Math.pow(Math.abs(steer), .78) * turn * 1.35 *
-      speedFactor * (q < -.5 ? -1 : 1) * (rain ? .92 : 1);
+      speedFactor * (q < -.5 ? -1 : 1) * (.82 + .18 * grip);
     if (drifting) {
       yaw *= .62 * driftCar; // le cap tourne moins que la glisse ne s'installe
       if (steer !== 0 && Math.sign(steer) !== Math.sign(slip) && Math.abs(slip) > .1) yaw *= .5;
@@ -1507,18 +1528,18 @@
     if (speed0 < 1.2 && !gas && !boosting) yaw = 0; // pas de rotation à l'arrêt
     a = wrapAngle(a + clampN(yaw, -4.4, 4.4) * step);
     // --- Glisse : angle visé selon le mode, approche exponentielle bornée.
-    const maxSlip = (rain ? .86 : .78) * driftCar;
+    const maxSlip = (.78 + (1 - grip) * .45) * driftCar;
     let slipTarget, slipRate;
     if (drifting) {
       slipTarget = Math.abs(steer) > .22
         ? steer * maxSlip * (.6 + .4 * clampN(speed0 / 26, 0, 1))
         : slip * .94; // bouton tenu, volant centré : la glisse se maintient
-      slipRate = (rain ? 3.7 : 3.1) * driftCar;
+      slipRate = (3.1 + (1 - grip) * 1.6) * driftCar;
     } else if (Math.abs(slip) > .14 && speed0 > 8) {
-      slipTarget = steer * .08; slipRate = rain ? 2.0 : 2.7; // sortie progressive
+      slipTarget = steer * .08; slipRate = 1.4 + 1.3 * grip; // sortie progressive
     } else {
       slipTarget = steer * .10 * clampN(speed0 / 20, 0, 1);
-      slipRate = (rain ? 5.5 : 8) * gripCar;
+      slipRate = (3.2 + 4.8 * grip) * gripCar;
     }
     slip += (slipTarget - slip) * (1 - Math.exp(-slipRate * step));
     slip = clampN(slip, -.95, .95);
@@ -1526,9 +1547,10 @@
     const cap = maxSpeed * (road ? 1 : .56) * (boosting ? 1.32 : 1) *
       (1 + clampN(-grade, 0, .35) * .4 - clampN(grade, 0, .35) * .25);
     const qStart = q;
-    if (gas) q += accel * (boosting ? 1.45 : 1) * (drifting ? .55 : 1) * step;
-    if (boosting) q += accel * 1.05 * boostCar * step; // poussée autonome
-    if (brake) q -= accel * 1.35 * step;
+    const traction = .55 + .45 * grip;
+    if (gas) q += accel * traction * (boosting ? 1.45 : 1) * (drifting ? .55 : 1) * step;
+    if (boosting) q += accel * 1.05 * boostCar * traction * step; // poussée autonome
+    if (brake) q -= accel * 1.35 * (.45 + .55 * grip) * step; // freinage allongé
     if (!gas && !boosting && !brake && !drifting) q *= Math.pow(roll ? .86 : .58, step);
     if (hand && !drifting && q > 0) q *= Math.pow(.32, step); // frein à main sans glisse
     if (drifting) q *= Math.exp(-(.12 + .30 * Math.sin(Math.min(Math.abs(slip), 1))) * step);
@@ -1676,6 +1698,10 @@
     traffic *= 1 - night * .72;
     if (o.weekend) { ped = ped * .92 + .18 * gauss(11, 2.4) + .15 * gauss(16, 2.6); traffic *= .82; }
     if (o.rain) { ped *= .52; traffic *= 1.06; }
+    if (o.snow) { ped *= .45; traffic *= .82; }
+    if (o.fog) { ped *= .8; traffic *= .88; }
+    if (o.cold) ped *= .78;
+    if (o.wind) ped *= .85;
     return { ped: clamp01(ped), traffic: clamp01(traffic) };
   }
 
@@ -1705,7 +1731,7 @@
 
   // Vitesse cible d'un véhicule selon la classe de route, la limite
   // taguée et la densité : centre dense lent, autoroute fluide.
-  function trafficSpeedForEdge(edge, density) {
+  function trafficSpeedForEdge(edge, density, grip) {
     const highway = String((edge && edge.highway) || '');
     const base = { motorway: 27, motorway_link: 17, trunk: 21, trunk_link: 14,
       primary: 14.5, primary_link: 11, secondary: 11.5, secondary_link: 9,
@@ -1717,6 +1743,7 @@
     const d = clamp01(density && density.traffic);
     const urban = /^(residential|living_street|tertiary|secondary|unclassified|service)/.test(highway);
     speed *= 1 - (urban ? .38 : .16) * d;
+    if (grip != null) speed *= .55 + .45 * Math.max(.35, Math.min(1, Number(grip) || 1));
     return Math.max(2.6, speed);
   }
 
@@ -1754,7 +1781,175 @@
     return { distance: d, speed, contact: d < 2.2, dodgeX: px * sign, dodgeY: py * sign };
   }
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, LEVEL_HEIGHT, structureFromTags, edgeLevel, isStructureEdge, edgeSurfaceLevel, pickRoad, levelConnectorAllowed, junctionLevel, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep, poiWeight, poiKind, densityScore, activityFactor, STREET_LIFE_SETTINGS, streetLifeSetting, streetLifeTargets, trafficSpeedForEdge, crossingClear, pedestrianThreat };
+
+  /* ------------------------------------------------------------------
+   * Météo et saisons réelles du lieu (helpers purs, testables).
+   * Source : Open-Meteo Forecast (current + hourly visibility +
+   * daily sunrise/sunset), sans clé, CORS ouvert, CC BY 4.0.
+   * Le moteur ne consomme que l'état normalisé ci-dessous.
+   * ------------------------------------------------------------------ */
+  const WEATHER_SETTINGS = {
+    real: 'Réelle', soleil: 'Soleil', pluie: 'Pluie',
+    neige: 'Neige', brouillard: 'Brouillard', nuit: 'Nuit'
+  };
+  function weatherSetting(value) {
+    // Migration des anciens réglages : auto/dry/rain -> réel/soleil/pluie.
+    if (value === 'auto' || value == null) return 'real';
+    if (value === 'dry') return 'soleil';
+    if (value === 'rain') return 'pluie';
+    return WEATHER_SETTINGS[value] ? value : 'real';
+  }
+
+  // Saison selon mois et hémisphère ; tropiques sans faux hiver.
+  function seasonFor(latitude, month, temperature) {
+    const lat = Number(latitude) || 0;
+    const m = Math.max(1, Math.min(12, Math.round(Number(month) || 1)));
+    const temp = temperature == null ? null : Number(temperature);
+    if (Math.abs(lat) < 23.5) {
+      return { key: 'tropical', label: 'tropicale', hemisphere: lat < 0 ? 'sud' : 'nord',
+        grass: '#5f8f57', park: '#55854f', forest: '#2f5f3c', tree: '#3f7a44',
+        leafFall: 0, bare: 0, flowers: .5 };
+    }
+    const shifted = lat < 0 ? ((m + 5) % 12) + 1 : m;
+    const key = shifted === 12 || shifted <= 2 ? 'hiver'
+      : shifted <= 5 ? 'printemps' : shifted <= 8 ? 'ete' : 'automne';
+    const palettes = {
+      printemps: { grass: '#74a05e', park: '#67975a', forest: '#356845', tree: '#5d9a52', leafFall: 0, bare: .1, flowers: 1 },
+      ete: { grass: '#71836a', park: '#63865a', forest: '#315b3d', tree: '#3e7a45', leafFall: 0, bare: 0, flowers: .25 },
+      automne: { grass: '#8a8a5c', park: '#7d8652', forest: '#6b6138', tree: '#c07a35', leafFall: 1, bare: .35, flowers: 0 },
+      hiver: { grass: '#7d8a72', park: '#71806a', forest: '#3d5747', tree: '#6b5a4a', leafFall: .25, bare: 1, flowers: 0 }
+    };
+    const out = { key, label: key === 'ete' ? 'été' : key,
+      hemisphere: lat < 0 ? 'sud' : 'nord', ...palettes[key] };
+    if (temp != null && temp >= 24 && key === 'hiver') { out.bare = .25; }
+    return out;
+  }
+
+  function dayOfYearFromISO(iso) {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    const start = Date.UTC(Number(m[1]), 0, 0);
+    const day = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Math.round((day - start) / 86400000);
+  }
+
+  /*
+   * État météo normalisé depuis le bloc `current` Open-Meteo.
+   * options : {latitude, month, elevation, visibility (m), sunrise,
+   * sunset, source:'real'|'forced'|'fallback'}.
+   * kind : clear|cloud|fog|drizzle|rain|snow|hail|thunder.
+   */
+  function weatherStateFromCurrent(current, options) {
+    const c = current || {}, o = options || {};
+    const code = Number(c.weather_code);
+    const temp = c.temperature_2m == null ? null : Number(c.temperature_2m);
+    const precip = Math.max(0, Number(c.precipitation) || 0);
+    const rainMm = Math.max(0, Number(c.rain) || 0) + Math.max(0, Number(c.showers) || 0);
+    const snowfall = Math.max(0, Number(c.snowfall) || 0);
+    const cloudCover = clamp01((Number(c.cloud_cover) || 0) / 100);
+    const humidity = c.relative_humidity_2m == null ? null : Number(c.relative_humidity_2m);
+    const windKmh = Math.max(0, Number(c.wind_speed_10m) || 0);
+    const gustKmh = Math.max(windKmh, Number(c.wind_gusts_10m) || 0);
+    const visibility = o.visibility == null ? null : Math.max(30, Number(o.visibility) || 0);
+    const isDay = c.is_day == null ? true : !!Number(c.is_day);
+    let kind = 'cloud', label = 'Couvert', icon = '☁️';
+    if (code === 95 || code === 96 || code === 99) { kind = 'thunder'; label = 'Orage'; icon = '⛈️'; }
+    else if (code === 96 || code === 99) { kind = 'hail'; }
+    else if ([71, 73, 75, 77, 85, 86].includes(code) || snowfall > .02) { kind = 'snow'; label = 'Neige'; icon = '🌨️'; }
+    else if ([51, 53, 55, 56, 57].includes(code)) { kind = 'drizzle'; label = code >= 56 ? 'Bruine verglaçante' : 'Bruine'; icon = '🌦️'; }
+    else if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code) || rainMm > .05) {
+      kind = 'rain'; label = code >= 80 ? 'Averses' : (code === 66 || code === 67) ? 'Pluie verglaçante' : 'Pluie'; icon = '🌧️';
+    }
+    else if (code === 45 || code === 48 || (visibility != null && visibility < 1000)) { kind = 'fog'; label = 'Brouillard'; icon = '🌫️'; }
+    else if (code === 0) { kind = 'clear'; label = 'Ciel dégagé'; icon = isDay ? '☀️' : '🌙'; }
+    else if (code === 1) { kind = 'cloud'; label = 'Peu nuageux'; icon = isDay ? '🌤️' : '🌙'; }
+    else if (code === 2) { kind = 'cloud'; label = 'Partiellement nuageux'; icon = isDay ? '⛅' : '🌙☁️'; }
+    else if (code === 3) { kind = 'cloud'; label = 'Couvert'; icon = '☁️'; }
+    else if (precip > .05) { kind = 'rain'; label = 'Précipitations'; icon = '🌧️'; }
+    if ((code === 96 || code === 99) && precip > 0) { kind = 'hail'; label = 'Grêle'; icon = '🌨️'; }
+    const codeIntensity = { 51: .25, 53: .45, 55: .65, 56: .4, 57: .6, 61: .4, 63: .65, 65: .95,
+      66: .5, 67: .75, 71: .4, 73: .65, 75: .95, 77: .35, 80: .45, 81: .7, 82: 1,
+      85: .5, 86: .85, 95: .8, 96: .9, 99: 1 }[code] || 0;
+    const precipIntensity = clamp01(Math.max(rainMm, precip) / 4);
+    const snowIntensity = clamp01(snowfall / 1.2);
+    const intensity = ['rain', 'drizzle', 'thunder', 'hail'].includes(kind)
+      ? clamp01(Math.max(codeIntensity, precipIntensity, .3))
+      : kind === 'snow' ? clamp01(Math.max(codeIntensity, snowIntensity, .35))
+      : kind === 'fog' ? clamp01(Math.max(.35, visibility == null ? .55 : 1 - visibility / 4000))
+      : cloudCover;
+    const freezing = [56, 57, 66, 67].includes(code);
+    const iceRisk = freezing ? .95
+      : temp != null && temp <= 1 && humidity != null && humidity >= 75 &&
+        (precip > 0 || kind === 'fog' || kind === 'snow') ? .8
+      : temp != null && temp <= -2 && humidity != null && humidity >= 85 ? .45 : 0;
+    const elevation = o.elevation == null ? null : Number(o.elevation);
+    const season = seasonFor(o.latitude, o.month, temp);
+    let snowCover = 0;
+    if (kind === 'snow') snowCover = .65 + .35 * intensity;
+    else if (elevation != null && elevation > 2400 && (temp == null || temp < 6)) snowCover = .9;
+    else if (elevation != null && elevation > 1500 && temp != null && temp <= 2) snowCover = .55;
+    else if (season.key === 'hiver' && temp != null && temp <= 0) snowCover = .35;
+    const wetness = ['rain', 'drizzle', 'thunder', 'hail'].includes(kind)
+      ? clamp01(.45 + .55 * intensity)
+      : kind === 'fog' ? .35 : snowCover > 0 ? .5 : 0;
+    let grip = 1;
+    if (iceRisk > .6) grip = .42;
+    else if (kind === 'snow' || snowCover > .5) grip = .58;
+    else if (kind === 'hail') grip = .62;
+    else if (wetness > 0) grip = .86 - .2 * wetness;
+    else if (snowCover > 0) grip = .72;
+    return {
+      kind, label, icon, code: Number.isFinite(code) ? code : null,
+      temp, intensity, cloudCover, humidity, windKmh, gustKmh,
+      windDir: Number(c.wind_direction_10m) || 0,
+      visibility, isDay, precipMm: precip, rainMm, snowfallCm: snowfall,
+      wetness, snowCover, iceRisk, grip, season,
+      sunrise: o.sunrise || null, sunset: o.sunset || null,
+      source: o.source || 'real',
+      particles: weatherParticleBudget(kind, intensity, 1)
+    };
+  }
+
+  // Plafonds particules stricts (avant échelle adaptative du rendu).
+  function weatherParticleBudget(kind, intensity, adaptiveScale) {
+    const scale = adaptiveScale == null ? 1 : Math.max(.35, Math.min(1, adaptiveScale));
+    const base = { rain: 150, drizzle: 70, thunder: 170, hail: 90, snow: 130, fog: 26 }[kind] || 0;
+    return Math.round(base * clamp01(.25 + .75 * (Number(intensity) || 0)) * scale);
+  }
+
+  // État forcé par le réglage (test / jouer comme on veut).
+  function forcedWeatherState(setting, base) {
+    const b = base || {};
+    const common = { latitude: b.latitude, month: b.month, elevation: b.elevation, source: 'forced' };
+    switch (weatherSetting(setting)) {
+      case 'soleil':
+        return weatherStateFromCurrent({ weather_code: 0, temperature_2m: b.temp ?? 22,
+          cloud_cover: 8, is_day: 1, wind_speed_10m: 8 }, common);
+      case 'pluie':
+        return weatherStateFromCurrent({ weather_code: 63, temperature_2m: b.temp ?? 12,
+          precipitation: 2.2, rain: 2.2, cloud_cover: 92, relative_humidity_2m: 94,
+          is_day: b.isDay === false ? 0 : 1, wind_speed_10m: 18, wind_gusts_10m: 32 }, common);
+      case 'neige':
+        return weatherStateFromCurrent({ weather_code: 73, temperature_2m: -2,
+          precipitation: 1.4, snowfall: .9, cloud_cover: 95, relative_humidity_2m: 90,
+          is_day: b.isDay === false ? 0 : 1, wind_speed_10m: 14, wind_gusts_10m: 26 }, common);
+      case 'brouillard':
+        return weatherStateFromCurrent({ weather_code: 45, temperature_2m: b.temp ?? 6,
+          cloud_cover: 100, relative_humidity_2m: 98,
+          is_day: b.isDay === false ? 0 : 1, wind_speed_10m: 4 },
+          { ...common, visibility: 260 });
+      case 'nuit': {
+        const st = weatherStateFromCurrent({ weather_code: 1, temperature_2m: b.temp ?? 14,
+          cloud_cover: 18, is_day: 0, wind_speed_10m: 7 }, common);
+        st.label = 'Nuit'; st.icon = '🌙'; st.forcedNight = true;
+        return st;
+      }
+      default:
+        return null; // 'real' : l'appelant utilise la météo réelle
+    }
+  }
+
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, LEVEL_HEIGHT, structureFromTags, edgeLevel, isStructureEdge, edgeSurfaceLevel, pickRoad, levelConnectorAllowed, junctionLevel, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep, poiWeight, poiKind, densityScore, activityFactor, STREET_LIFE_SETTINGS, streetLifeSetting, streetLifeTargets, trafficSpeedForEdge, crossingClear, pedestrianThreat, WEATHER_SETTINGS, weatherSetting, seasonFor, dayOfYearFromISO, weatherStateFromCurrent, weatherParticleBudget, forcedWeatherState };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);

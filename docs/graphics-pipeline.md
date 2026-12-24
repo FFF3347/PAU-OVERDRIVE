@@ -63,7 +63,7 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 
 ## Cache persistant et démarrage
 
-- Un Service Worker met en cache l'application (HTML, scripts et manifeste Pau) pour accélérer les lancements suivants et permettre le repli hors ligne des ressources déjà installées. Cache applicatif `overdrive-app-v20` au 24 décembre 2026, cache données `overdrive-data-v1`.
+- Un Service Worker met en cache l'application (HTML, scripts et manifeste Pau) pour accélérer les lancements suivants et permettre le repli hors ligne des ressources déjà installées. Cache applicatif `overdrive-app-v21` au 24 décembre 2026, cache données `overdrive-data-v1`.
 - Les réponses GET des services Overpass, IGN/GeoPF et Terrarium (S3) sont conservées dans Cache Storage pendant 14 jours, avec une stratégie cache-first et revalidation après expiration ; les réponses en cache restent utilisables si le réseau est indisponible.
 - Le cache des données externes est plafonné à 80 entrées pour limiter l'occupation du stockage. Le cache applicatif est versionné et remplacé lors des mises à jour.
 - IndexedDB, base historique `pau-overdrive-cache` en version 3, contient `maps` (huit territoires récents au maximum), `tiles` (tuiles streamées, 14 jours, 120 entrées, environ 40 Mo au total, 3 Mo par tuile), `places` (favoris et récents, repli `localStorage`) et `terrain` (grilles d'élévation, 30 jours, 240 tuiles). Le bouton « Vider le cache des données » des réglages efface cartes et tuiles IndexedDB ainsi que les réponses cartographiques externes, sans supprimer les fichiers de l'application ni la progression.
@@ -75,7 +75,7 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 - Panneaux et noms de rues : rue courante dans le HUD, panneaux aux intersections proches et étiquettes sur les grands axes et la minimap, avec anti-collision écran.
 - Sens de circulation local : le trafic roule du côté du pays du territoire et respecte les sens uniques OSM ; mention « conduite à gauche » dans le HUD le cas échéant.
 - Choix du lieu simplifié : accueil avec lieu actuel et trois entrées lisibles, résultat d'adresse = chargement puis démarrage directs, options avancées repliées, gros boutons tactiles.
-- Les tuiles streamées sont persistées dans IndexedDB et réutilisées au rechargement ; le cache applicatif du service worker est versionné (`overdrive-app-v20` au 24 décembre 2026, après les PR #98 à #103).
+- Les tuiles streamées sont persistées dans IndexedDB et réutilisées au rechargement ; le cache applicatif du service worker est versionné (`overdrive-app-v21` au 24 décembre 2026, après les PR #98 à #103).
 
 ## Road visibility culling
 
@@ -122,3 +122,13 @@ Road segments are retained for rendering whenever their projected segment boundi
 - Piétons cartoon 2,5D : silhouettes variées (manteau, pantalon, peau, cheveux, taille), démarche animée, ombre au sol, LOD par distance, trottoirs clairs dessinés sur les rues urbaines proches, zébras aux passages piétons tagués OSM. Comportements : marche point à point le long des segments, petits groupes, flânerie, attente avant traversée si un véhicule approche au même niveau, traversée pressée si un véhicule arrive, sursaut et esquive latérale bras levés quand le joueur fonce, chute cartoon avec étoiles et malus de 5 € en contact basse vitesse, aucun gore. Niveau pont/tunnel respecté dans le tri painter : un piéton sur le tablier est dessiné après le tablier, un piéton dessous n'est menacé par aucun véhicule du dessus.
 - Trafic proportionné : spawn pondéré par classe de route et densité locale, vitesse cible par classe, limite `maxspeed` OSM et densité (centre lent, autoroute fluide), congestion douce derrière un véhicule, freinage courtois devant un piéton en traversée ; sens de circulation, niveaux et poursuites inchangés.
 - Coût mesuré hors navigateur : smoke moteur complet sur ville synthétique dense (52 piétons, 21 véhicules), 30 s de simulation en environ 0,5 s sous Node, soit environ 0,28 ms par pas de 1/60 s hors rendu ; rendu canvas stubbé non représentatif du GPU. Lisibilité des piétons et FPS en centre dense restent à valider sur iPhone réel.
+
+
+## Météo et saisons — 24 décembre 2026
+
+- Source : Open-Meteo Forecast (current + visibility horaire + sunrise/sunset), sans clé, CORS `*` vérifié par appels réels avec Origin GitHub Pages, CC BY 4.0, attribution dans le HUD. Cache 30 minutes par lieu arrondi, rafraîchissement au changement de région (~25 km), repli hors ligne propre.
+- Ciel et lumière : dégradé selon élévation solaire réelle datée (déclinaison + correction longitude/fuseau), aube/crépuscule orangés, nuit étoilée avec lune quand la couverture le permet, nuages cartoon dérivant selon couverture et rafales, ombres directionnelles et fenêtres éclairées cohérentes avec le soleil du lieu.
+- Précipitations à plafonds stricts (avant échelle adaptative : pluie ≤ 150 traits, neige ≤ 130 flocons, grêle ≤ 90, brouillard 7 nappes) : pluie inclinée par le vent avec éclaboussures, flaques déterministes et gerbes derrière les roues ; neige avec sol, terrain et toits blanchis ; brouillard en voile dégradé qui garde le centre lisible ; éclairs d'orage brefs et doux. Coût nul par beau temps.
+- Saisons : palettes sol/parcs/forêts/arbres par saison et hémisphère (printemps fleuri, été dense, automne orangé, hiver dénudé, tropiques verts), sprites d'arbres cachés par saison et enneigement.
+- Témoins réels du 24 décembre 2026 au soir : Pau code 45 brouillard 5,6 °C ; Reykjavik bruine 2,8 °C, jour 11 h 23–15 h 31 ; Tourmalet −2,9 °C couvert, sol enneigé ; Marrakech peu nuageux 13,3 °C ; Sydney orage d'été austral le 25 au matin, rafales 64 km/h.
+- Non testé sur iPhone réel : lisibilité pluie/brouillard/nuit et FPS particules en centre dense restent à valider par le test terrain.
