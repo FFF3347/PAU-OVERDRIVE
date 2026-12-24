@@ -435,4 +435,108 @@ const steepCap = simulateDrive({ gas: true }, 3, { a: 0, vx: 43, vy: 0, boost: 0
 assert.ok(steepCap.speed > 46 && steepCap.speed < 56, 'plafond relevé en descente, borné : ' + steepCap.speed.toFixed(1));
 
 
-console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving, real terrain');
+
+// ---- Franchissements dénivelés : ponts, tunnels, niveaux ----
+// Tags OSM -> niveau : layer explicite prioritaire, sinon déduit.
+assert.equal(World.structureFromTags({ bridge: 'yes', layer: '1' }).level, 1);
+assert.equal(World.structureFromTags({ bridge: 'viaduct' }).level, 1);
+assert.equal(World.structureFromTags({ tunnel: 'yes', layer: '-1' }).level, -1);
+assert.equal(World.structureFromTags({ tunnel: 'building_passage' }).level, -1);
+assert.equal(World.structureFromTags({ covered: 'yes' }).level, -1);
+assert.equal(World.structureFromTags({ bridge: 'yes', layer: '0' }).level, 0, 'pont layer 0 au-dessus d\'un tunnel -1');
+assert.equal(World.structureFromTags({ bridge: 'no', tunnel: 'no' }).level, 0);
+assert.equal(World.structureFromTags({ layer: '2' }).level, 2);
+assert.equal(World.structureFromTags({ maxheight: '4,5' }).maxheight, 4.5);
+assert.equal(World.junctionLevel([0, 1]), 1, 'raccord d\'approche au niveau du tablier');
+assert.equal(World.junctionLevel([-1, 0]), 0, 'portail de tunnel au sol');
+assert.equal(World.junctionLevel([-1, -1]), -1, 'intérieur de tunnel');
+assert.equal(World.junctionLevel([0]), 0);
+
+// Profil de surface : rampe d'approche, tablier tenu, tunnel creusé.
+const approach = { A: { x: -80, y: 0 }, B: { x: 0, y: 0 }, l: 80, width: 12, level: 0, hA: 0, hB: 1 };
+assert.ok(World.edgeSurfaceLevel(approach, 0) < .05, 'approche au sol loin du pont');
+assert.ok(World.edgeSurfaceLevel(approach, .5) < .1, 'approche encore au sol à mi-segment');
+assert.ok(World.edgeSurfaceLevel(approach, 1) > .95, 'approche au niveau du tablier au raccord');
+const deck = { A: { x: 0, y: 0 }, B: { x: 60, y: 0 }, l: 60, width: 12, level: 1, bridge: true, hA: 1, hB: 1 };
+assert.ok(Math.abs(World.edgeSurfaceLevel(deck, .5) - 1) < .01, 'tablier à plat au centre');
+const tunnelSeg = { A: { x: 0, y: 0 }, B: { x: 50, y: 0 }, l: 50, width: 8, level: -1, tunnel: true, hA: 0, hB: 0 };
+assert.ok(World.edgeSurfaceLevel(tunnelSeg, 0) > -.05, 'portail de tunnel au sol');
+assert.ok(World.edgeSurfaceLevel(tunnelSeg, .5) < -.95, 'intérieur de tunnel un niveau sous le sol');
+assert.ok(World.edgeSurfaceLevel(tunnelSeg, 1) > -.05, 'sortie de tunnel au sol');
+
+// Choix de route à un croisement dénivelé : la continuité verticale
+// départage, pas la seule distance en plan (cas réel Buros/A64 : à 3 m
+// d'écart latéral, l'ancien choix basculait sur le pont pendant 6-14 m).
+const groundRoad = { A: { x: -60, y: 0 }, B: { x: 60, y: 0 }, l: 120, width: 15, level: 0, hA: 0, hB: 0, name: 'A64' };
+const bridgeRoad = { A: { x: 0, y: -45 }, B: { x: 0, y: 45 }, l: 90, width: 12, level: 1, bridge: true, hA: 1, hB: 1, name: 'Pont' };
+const cand = (edge, dist, surfaceLevel) => ({ edge, dist, t: .5, surfaceLevel });
+assert.equal(
+  World.pickRoad([cand(groundRoad, 5, 0), cand(bridgeRoad, 0, 1)], { level: 0, heading: 0, speed: 20 }).edge,
+  groundRoad, 'sous le pont, on reste sur la route du dessous');
+assert.equal(
+  World.pickRoad([cand(groundRoad, 0, 0), cand(bridgeRoad, 5, 1)], { level: 1, heading: Math.PI / 2, speed: 12 }).edge,
+  bridgeRoad, 'sur le pont, on reste sur le tablier');
+assert.equal(
+  World.pickRoad([cand(groundRoad, 0, 0), cand(bridgeRoad, 5, 1)], { level: null }).edge,
+  groundRoad, 'sans historique, plus proche en plan');
+assert.equal(
+  World.pickRoad([cand(groundRoad, 20, 0)], { level: 0 }), null, 'hors chaussée, aucune route');
+const tunnelRoad = { A: { x: -40, y: 0 }, B: { x: 40, y: 0 }, l: 80, width: 8, level: -1, tunnel: true, hA: 0, hB: 0 };
+assert.equal(
+  World.pickRoad([cand(groundRoad, 0, 0), cand(tunnelRoad, 4, -1)], { level: -1, heading: 0, speed: 10 }).edge,
+  tunnelRoad, 'en tunnel, on reste dans le tunnel sous la route du dessus');
+
+// Connecteurs de niveau : continuation oui, croisement perpendiculaire non.
+assert.equal(World.levelConnectorAllowed([{ x: -1, y: 0 }], [{ x: 1, y: 0 }], false), true, 'rampe en continuation');
+assert.equal(World.levelConnectorAllowed([{ x: -1, y: 0 }], [{ x: 0, y: 1 }], false), false, 'croisement dénivelé : pas de virage fantôme');
+assert.equal(World.levelConnectorAllowed([{ x: -1, y: 0 }], [{ x: 0, y: 1 }], true), true, 'même route, coude doux');
+assert.equal(World.levelConnectorAllowed([{ x: -1, y: 0 }], [{ x: -.2, y: .98 }], false), false, 'angle franc sans même nom refusé');
+
+// Traversées simulées avec continuité de niveau (même logique que le
+// moteur : niveau suivi en douceur vers la surface de la route choisie).
+function simulateCrossing(pathPoints, edges, startLevel, heading) {
+  let level = startLevel, current = null;
+  const seen = [];
+  for (const p of pathPoints) {
+    const candidates = [];
+    for (const e of edges) {
+      const dx = e.B.x - e.A.x, dy = e.B.y - e.A.y;
+      const t = Math.max(0, Math.min(1, ((p.x - e.A.x) * dx + (p.y - e.A.y) * dy) / (dx * dx + dy * dy || 1)));
+      const dist = Math.hypot(p.x - e.A.x - t * dx, p.y - e.A.y - t * dy);
+      if (dist < e.width * .75 + 2) candidates.push({ edge: e, dist, t, surfaceLevel: World.edgeSurfaceLevel(e, t) });
+    }
+    const picked = World.pickRoad(candidates, { level, heading, speed: 15, edge: current });
+    current = picked?.edge || null;
+    const target = picked ? picked.surfaceLevel : 0;
+    level += (target - level) * (1 - Math.exp(-2.6 * .1));
+    seen.push({ road: current?.name || null, level });
+  }
+  return seen;
+}
+const underPath = [];
+for (let x = -50; x <= 50; x += 2) underPath.push({ x, y: 5 }); // voie décalée de 5 m
+const underRun = simulateCrossing(underPath, [groundRoad, bridgeRoad], 0, 0);
+assert.ok(underRun.every(s => s.road === 'A64'), 'passage sous le pont sans accrochage au tablier');
+assert.ok(Math.max(...underRun.map(s => Math.abs(s.level))) < .2, 'niveau reste au sol sous le pont');
+const underBack = simulateCrossing([...underPath].reverse(), [groundRoad, bridgeRoad], 0, Math.PI);
+assert.ok(underBack.every(s => s.road === 'A64'), 'passage sous le pont, sens inverse');
+const overPath = [];
+for (let y = -44; y <= 44; y += 2) overPath.push({ x: 4, y }); // voie décalée sur le pont
+const overRun = simulateCrossing(overPath, [groundRoad, bridgeRoad], 1, Math.PI / 2);
+assert.ok(overRun.every(s => s.road === 'Pont'), 'traversée sur le pont sans chute sur la route du dessous');
+assert.ok(Math.min(...overRun.map(s => s.level)) > .8, 'niveau reste sur le tablier');
+const overBack = simulateCrossing([...overPath].reverse(), [groundRoad, bridgeRoad], 1, -Math.PI / 2);
+assert.ok(overBack.every(s => s.road === 'Pont'), 'traversée sur le pont, sens inverse');
+// Entrée et sortie de tunnel sous une route au sol perpendiculaire.
+const tunnelApproach = { A: { x: -90, y: 0 }, B: { x: -40, y: 0 }, l: 50, width: 8, level: 0, hA: 0, hB: 0, name: 'Accès' };
+const tunnelExit = { A: { x: 40, y: 0 }, B: { x: 90, y: 0 }, l: 50, width: 8, level: 0, hA: 0, hB: 0, name: 'Sortie' };
+const crossAbove = { A: { x: 0, y: -50 }, B: { x: 0, y: 50 }, l: 100, width: 12, level: 0, hA: 0, hB: 0, name: 'Dessus' };
+tunnelRoad.name = 'Tunnel';
+const tunnelPath = [];
+for (let x = -85; x <= 85; x += 2) tunnelPath.push({ x, y: 2 });
+const tunnelRun = simulateCrossing(tunnelPath, [tunnelApproach, tunnelRoad, tunnelExit, crossAbove], 0, 0);
+assert.ok(tunnelRun.some(s => s.road === 'Tunnel' && s.level < -.7), 'descente dans le tunnel');
+assert.ok(!tunnelRun.some(s => s.road === 'Dessus'), 'pas d\'accrochage à la route au-dessus du tunnel');
+assert.ok(tunnelRun.at(-1).level > -.2, 'ressorti du tunnel au sol');
+
+console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving, real terrain, grade-separated bridges/tunnels');

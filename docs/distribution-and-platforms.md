@@ -102,4 +102,4 @@ Aucun coût d'hébergement, abonnement, compte développeur Apple/Google ou frai
 - Windows : prototype portable généré par GitHub Actions, artefact temporaire `OVERDRIVE-Windows-x64` conservé 14 jours, non signé et non testé sur poste utilisateur.
 - macOS, PWA installable et paquets natifs : non livrés.
 - CI distante : `scripts/validate-game.mjs` seulement. `scripts/test-world.mjs` couvre les helpers monde, bâtiments, IGN et conduite, mais son étape n'est pas poussée dans le workflow distant faute de permission `workflows` pour l'App GitHub utilisée ; lancement local ou ajout manuel dans GitHub.
-- Relief réel (IGN RGE ALTI en France, Terrarium ailleurs) : implémenté et smoke-testé hors navigateur, validation iPhone en attente avant annonce comme testé.
+- Relief réel (IGN RGE ALTI en France, Terrarium ailleurs) et franchissements dénivelés (passage sous pont, tablier avec parapets, tunnel avec portails) : implémentés et smoke-testés hors navigateur, dont le croisement réel avenue de Buros / A64 à Pau ; validation iPhone en attente avant annonce comme testés.

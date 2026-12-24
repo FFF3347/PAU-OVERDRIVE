@@ -110,6 +110,148 @@
     return drivingSideForCountry(countryCode) === 'left' ? -1 : 1;
   }
 
+  // ---- Franchissements dénivelés : ponts, tunnels, niveaux ---------------
+  // Le niveau (« level ») est l'unité verticale du jeu : 0 = sol,
+  // +1 = tablier de pont au-dessus d'une route au sol, -1 = tunnel sous
+  // une route au sol, ±2 = échangeurs empilés. Il vient des tags OSM
+  // bridge/tunnel/covered/layer (layer explicite prioritaire, sinon
+  // déduit : pont +1, tunnel/couvert -1). La hauteur visuelle d'un
+  // niveau est LEVEL_HEIGHT mètres, assez pour passer dessous en lisant
+  // le dégagement, sans transformer les ponts en viaducs cartoon.
+  const LEVEL_HEIGHT = 4.2;
+
+  function structureFromTags(tags) {
+    const t = tags || {};
+    const yes = v => v != null && String(v).trim().toLowerCase() !== 'no' &&
+      String(v).trim() !== '';
+    const bridge = yes(t.bridge);
+    const tunnel = yes(t.tunnel);
+    const covered = yes(t.covered);
+    let layer = null;
+    if (t.layer != null && String(t.layer).trim() !== '') {
+      const parsed = Number(String(t.layer).split(';')[0]);
+      if (Number.isFinite(parsed)) layer = Math.max(-5, Math.min(5, parsed));
+    }
+    const level = layer != null ? layer : bridge ? 1 : (tunnel || covered) ? -1 : 0;
+    const maxheightRaw = Number(String(t.maxheight == null ? '' : t.maxheight).replace(',', '.'));
+    return {
+      bridge, tunnel, covered, layer, level,
+      bridgeType: bridge ? String(t.bridge) : '',
+      tunnelType: tunnel ? String(t.tunnel) : '',
+      maxheight: Number.isFinite(maxheightRaw) && maxheightRaw > 0 ? maxheightRaw : null
+    };
+  }
+
+  // Niveau d'un segment déjà construit (tags ou champs du moteur).
+  function edgeLevel(edge) {
+    if (!edge) return 0;
+    if (Number.isFinite(edge.level)) return edge.level;
+    if (Number.isFinite(edge.layer)) return edge.layer;
+    return edge.bridge ? 1 : (edge.tunnel || edge.covered) ? -1 : 0;
+  }
+
+  function isStructureEdge(edge) {
+    // Un segment simplement tagué layer≠0 (tranchée, remblai) suit le
+    // même profil : niveau plein au centre, raccords aux extrémités.
+    return !!(edge && (edge.bridge || edge.tunnel || edge.covered || edgeLevel(edge) !== 0));
+  }
+
+  /*
+   * Niveau de surface le long d'un segment, en continu (rampe).
+   * edge.hA / edge.hB : niveau de jonction aux extrémités (calculé par
+   * le moteur : approche au sol qui rejoint un pont = 1 au raccord,
+   * portail de tunnel = 0, intérieur de tunnel = -1...).
+   * - Segment ordinaire : le niveau ne s'écarte du sol que près d'une
+   *   jonction dénivelée (rampe d'approche sur ~26 m), pas sur tout le
+   *   segment : la route d'accès reste au sol jusqu'au pied du pont.
+   * - Pont/tunnel : le niveau plein est atteint dès qu'on s'éloigne des
+   *   extrémités (~16 m ou 35 % du segment), ce qui creuse le tunnel
+   *   entre ses deux portails et tient le tablier à plat.
+   */
+  function edgeSurfaceLevel(edge, t) {
+    if (!edge) return 0;
+    const level = edgeLevel(edge);
+    const hA = Number.isFinite(edge.hA) ? edge.hA : level;
+    const hB = Number.isFinite(edge.hB) ? edge.hB : level;
+    const length = Math.max(1, edge.l || 1);
+    const tt = Math.max(0, Math.min(1, Number(t) || 0));
+    const dA = tt * length, dB = (1 - tt) * length;
+    const smooth = v => { const u = Math.max(0, Math.min(1, v)); return u * u * (3 - 2 * u); };
+    const ramp = 26;
+    const wA = smooth(1 - dA / ramp), wB = smooth(1 - dB / ramp);
+    let surface = (hA * wA + hB * wB) / Math.max(1, wA + wB);
+    if (isStructureEdge(edge)) {
+      const reach = Math.min(16, length * .35) || 1;
+      const r = smooth(Math.min(dA, dB) / reach);
+      surface = surface * (1 - r) + level * r;
+    }
+    return surface;
+  }
+
+  /*
+   * Choix de la route courante parmi des candidates {edge, dist, t,
+   * surfaceLevel} : la proximité en plan ne suffit pas à un croisement
+   * dénivelé (les deux axes sont à distance ~0). Le niveau courant du
+   * véhicule est une continuité verticale : s'écarter d'un niveau coûte
+   * l'équivalent de ~9 m de distance latérale, donc on reste sur sa
+   * route sous/sur le pont tant qu'elle est à portée de chaussée.
+   * Le cap aide aussi : un axe perpendiculaire au déplacement est
+   * pénalisé quand on roule, ce qui stabilise le choix aux croisements.
+   * current = {level, heading, speed, edge} ; level null = pas
+   * d'historique (apparition), on prend alors le plus proche en plan.
+   */
+  function pickRoad(candidates, current) {
+    const cur = current || {};
+    const hasLevel = Number.isFinite(cur.level);
+    let best = null, bestScore = Infinity;
+    for (const candidate of candidates || []) {
+      const edge = candidate.edge;
+      if (!edge) continue;
+      const dist = candidate.dist;
+      if (!(dist < edge.width * .75 + 2)) continue;
+      let score = dist;
+      if (hasLevel) {
+        const surface = Number.isFinite(candidate.surfaceLevel)
+          ? candidate.surfaceLevel : edgeLevel(edge);
+        score += Math.abs(surface - cur.level) * 9;
+      }
+      if (cur.edge && edge === cur.edge) score -= 2.5; // inertie
+      if (Number.isFinite(cur.heading) && (cur.speed || 0) > 3 && edge.A && edge.B) {
+        const axis = Math.atan2(edge.B.y - edge.A.y, edge.B.x - edge.A.x);
+        const align = Math.abs(Math.cos(cur.heading - axis));
+        score += (1 - align) * 5;
+      }
+      if (score < bestScore) { bestScore = score; best = candidate; }
+    }
+    return best;
+  }
+
+  /*
+   * Deux nœuds de même position mais de niveaux différents ne sont
+   * raccordés (rampe) que si leurs routes se prolongent : directions
+   * sortantes à peu près opposées (continuation) ou même nom/référence
+   * sans angle franc. Un croisement dénivelé perpendiculaire ne crée
+   * donc aucun virage fantôme entre le pont et la route du dessous.
+   * dirsA/dirsB : vecteurs unitaires sortants des segments incidents.
+   */
+  function levelConnectorAllowed(dirsA, dirsB, sameRoad) {
+    for (const a of dirsA || []) for (const b of dirsB || []) {
+      const dot = a.x * b.x + a.y * b.y;
+      if (dot < -.35) return true;              // continuation franche
+      if (sameRoad && dot < .2) return true;    // même route, coude doux
+    }
+    return false;
+  }
+
+  // Niveau de jonction d'un raccord : le pont impose son niveau au
+  // raccord d'approche, le portail de tunnel reste au sol, l'intérieur
+  // d'un tunnel garde son niveau négatif.
+  function junctionLevel(levels) {
+    const vals = (levels || []).filter(Number.isFinite);
+    if (!vals.length) return 0;
+    return Math.max(...vals);
+  }
+
 
   // ---- Streaming de tuiles --------------------------------------------------
   // Grille régulière en mètres monde, ancrée sur l'origine géographique
@@ -1422,7 +1564,7 @@
     };
   }
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep };
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, LEVEL_HEIGHT, structureFromTags, edgeLevel, isStructureEdge, edgeSurfaceLevel, pickRoad, levelConnectorAllowed, junctionLevel, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);
