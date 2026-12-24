@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), cv=$('view'), ctx=cv.getContext('2d'), mini=$('mini'), mx=mini.getContext('2d');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y), TAU=Math.PI*2, lerp=(a,b,t)=>a+(b-a)*t, angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[],normalizeLon:v=>v,lonDelta:(a,b)=>a-b,boundsAroundKm:(lat,lon)=>[lat-.015,lon-.02,lat+.015,lon+.02],boundsSizeKm:()=>({widthKm:3,heightKm:3}),crossesAntimeridian:()=>false,splitBoundsForOverpass:b=>[b],parsePlaceResult:()=>null,placeKey:()=>'',upsertRecentPlace:(l,x)=>[x],toggleFavoritePlace:(l,x)=>[x],approxTimezoneForLon:()=>'Etc/GMT',tileCacheKey:b=>'tile:'+b.join(','),pruneTileEntries:()=>[],buildingStyle:()=>({type:'yes',seed:1,levels:0,roofLevels:0,roofShape:'flat',roofMaterial:'gravel',facadeMaterial:'plaster',facadeColor:'#c9b8a3',roofColor:'#8b8b84',groundUse:'residential',litRatio:.5}),sunVector:()=>({x:.4,y:.6,z:.6,elevation:.6,isDay:true,dusk:false}),faceShade:()=>1,roofPlan:()=>({kind:'flat',ridge:null}),buildingVolumes:(poly)=>({volumes:[{corners:poly,center:{x:0,y:0},axis:{x:1,y:0},along:5,across:5,kind:'flat',area:1,ridge:[{x:0,y:0},{x:0,y:0}]}],simplified:poly,coverage:1}),roofMesh:(poly)=>({kind:'flat',outline:poly,faces:[{pts:poly.map(p=>({x:p.x,y:p.y,h:0}))}],creases:[],boundary:[],apex:null,axis:{x:1,y:0},across:0,coverage:1}),offsetPolygon:(poly)=>poly,buildingLOD:()=>1,shadeHex:(c)=>c,hash01:()=>.5};
+const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[],normalizeLon:v=>v,lonDelta:(a,b)=>a-b,boundsAroundKm:(lat,lon)=>[lat-.015,lon-.02,lat+.015,lon+.02],boundsSizeKm:()=>({widthKm:3,heightKm:3}),crossesAntimeridian:()=>false,splitBoundsForOverpass:b=>[b],parsePlaceResult:()=>null,placeKey:()=>'',upsertRecentPlace:(l,x)=>[x],toggleFavoritePlace:(l,x)=>[x],approxTimezoneForLon:()=>'Etc/GMT',tileCacheKey:b=>'tile:'+b.join(','),pruneTileEntries:()=>[],buildingStyle:()=>({type:'yes',seed:1,levels:0,roofLevels:0,roofShape:'flat',roofMaterial:'gravel',facadeMaterial:'plaster',facadeColor:'#c9b8a3',roofColor:'#8b8b84',groundUse:'residential',litRatio:.5}),sunVector:()=>({x:.4,y:.6,z:.6,elevation:.6,isDay:true,dusk:false}),faceShade:()=>1,roofPlan:()=>({kind:'flat',ridge:null}),buildingVolumes:(poly)=>({volumes:[{corners:poly,center:{x:0,y:0},axis:{x:1,y:0},along:5,across:5,kind:'flat',area:1,ridge:[{x:0,y:0},{x:0,y:0}]}],simplified:poly,coverage:1}),roofMesh:(poly)=>({kind:'flat',outline:poly,faces:[{pts:poly.map(p=>({x:p.x,y:p.y,h:0}))}],creases:[],boundary:[],apex:null,axis:{x:1,y:0},across:0,coverage:1}),offsetPolygon:(poly)=>poly,buildingLOD:()=>1,shadeHex:(c)=>c,hash01:()=>.5,ignBuildingsToElements:()=>[],mergeIgnBuildings:(o)=>o||[]};
 let territoryConfig=null;let pendingCountryCode='';let pendingPlace=null;let autoPlayPlace=null;let autoPlayPau=false;let territoryLocalHour=null,clockTerritoryId='';
 function territoryBounds(){const b=territoryConfig?.bounds;if(!b||![b.south,b.west,b.north,b.east].every(Number.isFinite)||b.south>=b.north||b.west>=b.east)throw Error('Manifeste territorial invalide : emprise absente ou incorrecte');return[b.south,b.west,b.north,b.east]}
 async function loadTerritoryConfig(){const response=await fetch('./data/territories/pau.json',{cache:'no-store',headers:{Accept:'application/json'}});if(!response.ok)throw Error('Manifeste territorial indisponible (HTTP '+response.status+')');const config=await response.json();if(config.schemaVersion!==1||!config.id||!config.displayName||!config.center||!Number.isFinite(config.center.latitude)||!Number.isFinite(config.center.longitude)||!config.spawn||!Number.isFinite(config.spawn.latitude)||!Number.isFinite(config.spawn.longitude)||!config.data?.roads||!config.data?.buildings)throw Error('Manifeste territorial incomplet');territoryConfig=config;territoryBounds();const lat=$('lat'),lon=$('lon'),load=$('load');if(lat)lat.value=String(config.center.latitude);if(lon)lon.value=String(config.center.longitude);document.title=config.displayName+' — WORLD OVERDRIVE';const label=$('citylabel');if(label)label.textContent=config.displayName.toLocaleUpperCase('fr-FR');return config}let seed=71;function rand(){seed=(Math.imul(seed,1664525)+1013904223)|0;return (seed>>>0)/4294967296}function pick(a){return a[Math.floor(rand()*a.length)]}
@@ -196,18 +196,23 @@ function building(m,poly,h=8,tile=null,tags=null){
   if(poly.length<3)return;
   const key=poly.map(p=>Math.round(p.x)+','+Math.round(p.y)).join(';');
   if(m.buildingKeys.has(key))return;
+  // Même bâtiment vu par deux sources (IGN + OSM, empreintes légèrement
+  // différentes) : centroïdes quasi confondus = doublon, on garde le premier.
+  let cx=0,cy=0;for(const p of poly){cx+=p.x;cy+=p.y}cx/=poly.length;cy/=poly.length;
+  const cell=m.grid?.get(Math.floor(cx/64)+','+Math.floor(cy/64))||[];
+  if(cell.some(b=>Math.hypot((b.minX+b.maxX)/2-cx,(b.minY+b.maxY)/2-cy)<4))return;
   m.buildingKeys.add(key);
   const height=clamp(h||7,3,64);
   const bb=bbox(poly);
   let signedArea=0;for(let i=0;i<poly.length;i++){const p=poly[i],q=poly[(i+1)%poly.length];signedArea+=p.x*q.y-q.x*p.y}
   const bw=Math.max(1,bb.maxX-bb.minX),bd=Math.max(1,bb.maxY-bb.minY);
-  const style=World.buildingStyle(tags||{},key,{countryCode:territoryConfig?.countryCode,latitude:territoryConfig?.center?.latitude,longitude:territoryConfig?.center?.longitude,area:Math.abs(signedArea/2),aspect:Math.max(bw,bd)/Math.min(bw,bd),height});
+  const style=World.buildingStyle(tags||{},key,{countryCode:territoryConfig?.countryCode,latitude:territoryConfig?.center?.latitude,longitude:territoryConfig?.center?.longitude,area:Math.abs(signedArea/2),aspect:Math.max(bw,bd)/Math.min(bw,bd),height,source:tags?.['source:building']==='IGN BD TOPO'?'IGN':'OSM'});
   const levels=style.levels||clamp(Math.round(height/3),1,20);
   const plan=World.roofPlan(poly,style.roofShape);
   // Hauteur de toit proportionnée à la largeur (~32° de pente, cartoon
   // lisible) plutôt qu'un forfait : la pente doit se voir.
   const roofH=plan.kind==='flat'?0:clamp(style.roofHeight||(style.roofLevels?style.roofLevels*2.6:Math.max(1.7,(plan.across||3)*.62)),1.4,6.5);
-  let b={poly,h:height,levels,roofH,tile,...bb,style,color:style.facadeColor,roof:style.roofColor,plan};
+  let b={poly,h:height,levels,roofH,tile,...bb,style,color:style.facadeColor,roof:style.roofColor,plan,source:tags?.['source:building']||'OpenStreetMap',ignId:tags?.['ign:cleabs']||null};
   m.buildings.push(b);
 }
 function index(m){m.bounds={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};m.grid=new Map();m.edgeGrid=new Map();m.nodeMap=new Map();m.edgeKeys=new Set(m.edges.map(e=>e.a<e.b?e.a+':'+e.b:e.b+':'+e.a));m.nodes.forEach((n,i)=>{const k=Math.round(n.x*2)+','+Math.round(n.y*2);if(!m.nodeMap.has(k))m.nodeMap.set(k,i)});let B=m.bounds;for(let n of m.nodes){B.minX=Math.min(B.minX,n.x);B.maxX=Math.max(B.maxX,n.x);B.minY=Math.min(B.minY,n.y);B.maxY=Math.max(B.maxY,n.y)}const add=(grid,obj,b)=>{for(let x=Math.floor(b.minX/64);x<=Math.floor(b.maxX/64);x++)for(let y=Math.floor(b.minY/64);y<=Math.floor(b.maxY/64);y++){let k=x+','+y;if(!grid.has(k))grid.set(k,[]);grid.get(k).push(obj)}};for(let b of m.buildings)add(m.grid,b,b);for(let e of m.edges)add(m.edgeGrid,e,{minX:Math.min(e.A.x,e.B.x)-15,maxX:Math.max(e.A.x,e.B.x)+15,minY:Math.min(e.A.y,e.B.y)-15,maxY:Math.max(e.A.y,e.B.y)+15});if(!m.edges.length)throw Error('Aucune route exploitable.');return m}
@@ -272,7 +277,7 @@ function parseOSM(data,name,bounds=null,options={}){
   }
   for(const w of ways){
     if(box&&!centroidInside(w.geometry))continue;
-    if(w.tags?.building&&w.geometry.length>=4){
+    if(w.tags?.building&&w.geometry.length>=4&&!options.skipBuildings){
       const poly=w.geometry.map(project);
       if(dist(poly[0],poly.at(-1))<.5)poly.pop();
       building(m,poly,Number(w.tags.height)||Number(w.tags['building:levels'])*3||7,tile,w.tags);
@@ -917,8 +922,9 @@ async function fetchStreamTile(tile){
     }catch(error){streamTiles.set(tile.key,{state:'failed',retryAt:Date.now()+60000});console.warn('OVERDRIVE tuile cache',tile.key,error)}
     streamLoading=false;streamNextFetchAt=Date.now()+150;return;
   }
+  const france=isFranceTerritory();
   const boxes=World.splitBoundsForOverpass(geoBounds);
-  const clauses=boxes.map(b=>{const box=b.join(',');return 'way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road)$"]('+box+');way[building]('+box+');way[leisure=park]('+box+');way[natural=water]('+box+');'}).join('');
+  const clauses=boxes.map(b=>{const box=b.join(',');return 'way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road)$"]('+box+');'+(france?'':'way[building]('+box+');')+'way[leisure=park]('+box+');way[natural=water]('+box+');'}).join('');
   const query='[out:json][timeout:60];('+clauses+');out geom;';
   const servers=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
   let payload=null,lastError=null;
@@ -940,6 +946,23 @@ async function fetchStreamTile(tile){
       // attendront un éventuel chargement dédié.
       elements=elements.filter(e=>!e.tags?.building);
       degraded=true;
+    }
+    if(france){
+      try{
+        const {features}=await fetchIgnBuildings(geoBounds,{maxFeatures:12000,timeout:25000});
+        const ignElements=World.ignBuildingsToElements(features);
+        if(ignElements.length)elements=World.mergeIgnBuildings(elements,ignElements);
+        else throw Error('Aucun bâtiment IGN sur la tuile');
+        map.buildingSource='IGN BD TOPO';
+      }catch(ignError){
+        // Repli transparent : bâtiments OSM de la tuile via Overpass.
+        console.warn('Tuile IGN indisponible, repli OSM',tile.key,ignError);
+        try{
+          const bq='[out:json][timeout:60];('+boxes.map(b=>'way[building]('+b.join(',')+');').join('')+');out geom;';
+          const br=await fetch(servers[streamServerIndex%servers.length]+'?data='+encodeURIComponent(bq),{signal:AbortSignal.timeout(70000),headers:{Accept:'application/json'}});
+          if(br.ok){const bj=await br.json();if(Array.isArray(bj.elements))elements=[...elements,...bj.elements.filter(e=>e.tags?.building)]}
+        }catch{}
+      }
     }
     const edgesBefore=map.edges.length;
     parseOSM({elements},map.name,geoBounds,{into:map,origin:map.geoOrigin,tileKey:tile.key});persistStreamTile(geoBounds,elements);
@@ -984,7 +1007,7 @@ function evictStreamTiles(){
   index(map);
 }
 function minimap(){let B=map.bounds;const spanX=B.maxX-B.minX,spanY=B.maxY-B.minY;if(Math.max(spanX,spanY)>2600&&player)B={minX:player.x-1300,maxX:player.x+1300,minY:player.y-1300,maxY:player.y+1300};let w=mini.width,h=mini.height,s=Math.min((w-10)/(B.maxX-B.minX||1),(h-10)/(B.maxY-B.minY||1)),ox=(w-(B.maxX-B.minX)*s)/2,oy=(h-(B.maxY-B.minY)*s)/2;let pos=p=>[ox+(p.x-B.minX)*s,oy+(p.y-B.minY)*s];mx.fillStyle='#112626';mx.fillRect(0,0,w,h);mx.strokeStyle='#66817e';mx.lineWidth=1;mx.beginPath();for(let e of map.edges){const mxp=(e.A.x+e.B.x)/2,myp=(e.A.y+e.B.y)/2;if(mxp<B.minX-80||mxp>B.maxX+80||myp<B.minY-80||myp>B.maxY+80)continue;mx.moveTo(...pos(e.A));mx.lineTo(...pos(e.B))}mx.stroke();drawMinimapLabels(pos,s);for(let p of police){mx.fillStyle='#fc5f5f';mx.beginPath();mx.arc(...pos(p),2.6,0,TAU);mx.fill()}if(mission?.target!=null){mx.fillStyle='#ffd176';mx.beginPath();mx.arc(...pos(map.nodes[mission.target]),4,0,TAU);mx.fill()}mx.fillStyle='#7bf4d5';mx.beginPath();mx.arc(...pos(player),4.4,0,TAU);mx.fill()}
-function hud(){ $('cash').textContent=save.cash;$('heat').textContent='★'.repeat(heat)+'☆'.repeat(5-heat);$('speed').textContent=Math.round(Math.abs(player.v)*3.6);$('carname').textContent=cars[save.car].name;$('hp').style.width=player.hp+'%';$('hp').style.background=player.hp<30?'#fb795a':'#6cf2d5';$('damage').textContent=Math.round(player.hp)+'%';$('nitro').style.width=player.boost+'%';$('clock').textContent=String(Math.floor(clock)).padStart(2,'0')+':'+String(Math.floor(clock%1*60)).padStart(2,'0');$('weatherstatus').textContent=save.weather==='real'?realWeather.icon+' '+(realWeather.temp==null?realWeather.label:realWeather.temp+'°C · '+realWeather.label):(weather==='rain'?'🌧️ PLUIE':'☀️ SEC');let road=roadAt(player);const streetEl=$('streetlabel');if(streetEl)streetEl.textContent=(World.streetLabel(road)?'📍 '+World.streetLabel(road):'')+(World.drivingSideForCountry(territoryConfig?.countryCode)==='left'?' · conduite à gauche':'');$('citylabel').textContent=map.name.toUpperCase()+(road?.name?' · '+road.name:'')+(map.buildings.length?' · '+map.buildings.length.toLocaleString('fr-FR')+' BÂT.':'');$('mapcredit').textContent=map.source==='osm'?'© OPENSTREETMAP CONTRIBUTORS':'CARTE FICTIVE';const missionEl=$('mission');if(mission){const txt=(mission.type==='courier'?(mission.phase===0?'Récupérer le colis':'Livrer le colis'):mission.type==='trial'?'Chrono · '+mission.done+'/3':'Survivre à la poursuite virtuelle')+' · '+Math.max(0,Math.ceil(mission.time))+' s'+(mission.target!=null?' · '+Math.round(dist(player,map.nodes[mission.target]))+' m':'');missionEl.textContent=txt;missionEl.style.display='block'}else{missionEl.textContent='';missionEl.style.display='none'}}
+function hud(){ $('cash').textContent=save.cash;$('heat').textContent='★'.repeat(heat)+'☆'.repeat(5-heat);$('speed').textContent=Math.round(Math.abs(player.v)*3.6);$('carname').textContent=cars[save.car].name;$('hp').style.width=player.hp+'%';$('hp').style.background=player.hp<30?'#fb795a':'#6cf2d5';$('damage').textContent=Math.round(player.hp)+'%';$('nitro').style.width=player.boost+'%';$('clock').textContent=String(Math.floor(clock)).padStart(2,'0')+':'+String(Math.floor(clock%1*60)).padStart(2,'0');$('weatherstatus').textContent=save.weather==='real'?realWeather.icon+' '+(realWeather.temp==null?realWeather.label:realWeather.temp+'°C · '+realWeather.label):(weather==='rain'?'🌧️ PLUIE':'☀️ SEC');let road=roadAt(player);const streetEl=$('streetlabel');if(streetEl)streetEl.textContent=(World.streetLabel(road)?'📍 '+World.streetLabel(road):'')+(World.drivingSideForCountry(territoryConfig?.countryCode)==='left'?' · conduite à gauche':'');$('citylabel').textContent=map.name.toUpperCase()+(road?.name?' · '+road.name:'')+(map.buildings.length?' · '+map.buildings.length.toLocaleString('fr-FR')+' BÂT.':'');$('mapcredit').textContent=map.source==='osm'?(map.buildingSource==='IGN BD TOPO'?'© OPENSTREETMAP · © IGN BD TOPO':'© OPENSTREETMAP CONTRIBUTORS'):'CARTE FICTIVE';const missionEl=$('mission');if(mission){const txt=(mission.type==='courier'?(mission.phase===0?'Récupérer le colis':'Livrer le colis'):mission.type==='trial'?'Chrono · '+mission.done+'/3':'Survivre à la poursuite virtuelle')+' · '+Math.max(0,Math.ceil(mission.time))+' s'+(mission.target!=null?' · '+Math.round(dist(player,map.nodes[mission.target]))+' m':'');missionEl.textContent=txt;missionEl.style.display='block'}else{missionEl.textContent='';missionEl.style.display='none'}}
 let gamepadStartWasDown=false;function pollGamepadMenu(){const pads=navigator.getGamepads?.()||[];let startDown=false;for(const pad of pads){if(!pad?.connected)continue;const startButton=pad.buttons?.[9];if(startButton&&(startButton.pressed||startButton.value>.5)){startDown=true;break}}if(startDown&&!gamepadStartWasDown&&running)renderMenu();gamepadStartWasDown=startDown}function loop(t){pollGamepadMenu();let dt=Math.min(.20,(t-last)/1000||0);last=t;if(document.hidden){fpsWindowStart=0;fpsFrames=0}else{if(!fpsWindowStart)fpsWindowStart=t;fpsFrames++;const windowMs=t-fpsWindowStart;if(windowMs>=500){const measured=fpsFrames*1000/windowMs;fpsValue=fpsValue?lerp(fpsValue,measured,.35):measured;fpsFrames=0;fpsWindowStart=t;const label=$('fps');if(label)label.textContent='FPS '+Math.round(fpsValue)+' · '+Math.round(adaptiveScale*100)+'%';}if(t-adaptiveTimer>=2000&&fpsValue){adaptiveTimer=t;let next=adaptiveScale;if(fpsValue<48)next=Math.max(.55,adaptiveScale-.12);else if(fpsValue>57)next=Math.min(1,adaptiveScale+.06);if(next!==adaptiveScale){adaptiveScale=next;applyRenderResolution();}}}if(running){for(let remaining=dt;remaining>0&&running;remaining-=.025)step(Math.min(.025,remaining));if(toastTime>0){toastTime-=dt;if(toastTime<=0)$('toast').style.display='none'}}else if(volume&&audio)volume.gain.setTargetAtTime(0,audio.currentTime,.1);render();postProcess(t);if(frame++%8===0){hud();minimap()}requestAnimationFrame(loop)}let last=0,frame=0;
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))} const modes=[['free','Conduite libre','Explorez à votre rythme'],['courier','Livraison','Récupérez et transportez un colis'],['trial','Chrono','3 points de contrôle'],['pursuit','Survie arcade','60 secondes de poursuite fictive']];
 function show(){running=false;$('overlay').hidden=false;keys={};resetTouch();persist()}
@@ -1143,13 +1166,15 @@ picker.addEventListener('pointerdown',e=>{
 $('auto-start').onclick=()=>{startPoint=null;$('startstatus').textContent=pendingPlace?'Départ automatique : adresse choisie':'Départ automatique : centre de la carte';$('start-here').disabled=true;drawPicker()};
 $('start-here').onclick=()=>{if(startPoint)start('free')};
 const choose=(raw,name,bbox=null,place=null)=>{
- let next=parseOSM(raw,name,bbox,Array.isArray(bbox)&&bbox.length===4?{origin:{lat:(bbox[0]+bbox[2])/2,lon:(bbox[1]+bbox[3])/2}}:{});
- map=next;startPoint=null;pauRoadData=raw;resetStreaming(Array.isArray(bbox)&&bbox.length===4);
+ const countryCode=place?.countryCode||pendingCountryCode||'';
+ const france=String(countryCode).toUpperCase()==='FR'&&Array.isArray(bbox)&&bbox.length===4;
+ let next=parseOSM(raw,name,bbox,{...(Array.isArray(bbox)&&bbox.length===4?{origin:{lat:(bbox[0]+bbox[2])/2,lon:(bbox[1]+bbox[3])/2}}:{}),skipBuildings:france});
+ map=next;startPoint=null;pauRoadData=raw;buildingsLoaded=false;resetStreaming(Array.isArray(bbox)&&bbox.length===4);
  if(Array.isArray(bbox)&&bbox.length===4){
   const center={latitude:(bbox[0]+bbox[2])/2,longitude:World.normalizeLon((bbox[1]+bbox[3])/2)};
   const slug='custom-'+Math.round(center.latitude*1000)+'-'+Math.round(center.longitude*1000);
   const spawnPoint=place?{latitude:place.lat,longitude:place.lon}:center;
-  territoryConfig={schemaVersion:1,id:slug,displayName:name,locale:'fr-FR',countryCode:place?.countryCode||pendingCountryCode||'',timezone:World.approxTimezoneForLon(center.longitude),bounds:{south:bbox[0],west:bbox[1],north:bbox[2],east:bbox[3]},center,spawn:spawnPoint,sources:{roads:'OpenStreetMap'},data:{roads:'',buildings:''},layers:{buildings:false,osmGreenAreas:false,ignVegetation:false,powerNetwork:false,enedisHta:false},attribution:'© OpenStreetMap contributors'};
+  territoryConfig={schemaVersion:1,id:slug,displayName:name,locale:'fr-FR',countryCode:place?.countryCode||pendingCountryCode||'',timezone:World.approxTimezoneForLon(center.longitude),bounds:{south:bbox[0],west:bbox[1],north:bbox[2],east:bbox[3]},center,spawn:spawnPoint,sources:{roads:'OpenStreetMap'},data:{roads:'',buildings:''},layers:{buildings:france,osmGreenAreas:false,ignVegetation:false,powerNetwork:false,enedisHta:false},attribution:france?'© OpenStreetMap contributors · © IGN BD TOPO':'© OpenStreetMap contributors'};
   territoryLocalHour=null;clockTerritoryId='';
   const label=$('citylabel');if(label)label.textContent=name.toLocaleUpperCase('fr-FR');
   if(!territoryConfig.countryCode)resolveCountryCode(center.latitude,center.longitude);
@@ -1170,6 +1195,10 @@ const choose=(raw,name,bbox=null,place=null)=>{
  $('export').disabled=false;
  $('startstatus').textContent=place?'Départ automatique : adresse choisie':'Départ automatique : centre de la carte';
  drawPicker();
+ if(france){
+  // Bâtiments mesurés IGN en arrière-plan, repli OSM automatique intégré.
+  loadTerritoryBuildings(true).then(ok=>{if(ok){hud();minimap();drawPicker()}}).catch(()=>{});
+ }
 };
 drawPicker();
 if(pendingPlace)selectPlace(pendingPlace);
@@ -1546,11 +1575,96 @@ function beginDecorLoading(box){
  });
  return decorLoadPromise;
 }
-function activateDefaultTerritoryData(data,box,fromCache=false){const parsed=parseOSM(data,territoryConfig.displayName,box,{origin:{lat:territoryConfig.center.latitude,lon:territoryConfig.center.longitude}});if(parsed.edges.length<1000)throw Error('Réseau routier incomplet ('+parsed.edges.length+' segments)');pauRoadData=data;map=parsed;resetStreaming(false);loadedMap={territoryId:territoryConfig.id,name:territoryConfig.displayName,source:territoryConfig.sources?.roads||'OpenStreetMap',license:'ODbL 1.0',attribution:territoryConfig.attribution||'© OpenStreetMap contributors',data,bbox:box};startPoint=null;try{localStorage.setItem('pau-overdrive-map',JSON.stringify(loadedMap))}catch{}cacheMap(loadedMap).catch(()=>{});spawn();hud();minimap();const status=t=>{let e=$('map-load-status');if(e)e.textContent=t;let m=$('mapstatus');if(m)m.textContent=t};refreshRealWeather();status((fromCache?'Carte Pau restaurée depuis le cache':'Pau réel chargé')+' · '+map.edges.length.toLocaleString('fr-FR')+' segments · bâtiments en attente');console.info('OVERDRIVE carte territoriale chargée',map.nodes.length,'nœuds',map.edges.length,'segments',fromCache?'(cache)':'(réseau)');beginDecorLoading(box);if(!$('overlay').hidden)renderMenu();return true}
+function activateDefaultTerritoryData(data,box,fromCache=false){const parsed=parseOSM(data,territoryConfig.displayName,box,{origin:{lat:territoryConfig.center.latitude,lon:territoryConfig.center.longitude}});if(parsed.edges.length<1000)throw Error('Réseau routier incomplet ('+parsed.edges.length+' segments)');pauRoadData=data;map=parsed;buildingsLoaded=false;resetStreaming(false);loadedMap={territoryId:territoryConfig.id,name:territoryConfig.displayName,source:territoryConfig.sources?.roads||'OpenStreetMap',license:'ODbL 1.0',attribution:territoryConfig.attribution||'© OpenStreetMap contributors',data,bbox:box};startPoint=null;try{localStorage.setItem('pau-overdrive-map',JSON.stringify(loadedMap))}catch{}cacheMap(loadedMap).catch(()=>{});spawn();hud();minimap();const status=t=>{let e=$('map-load-status');if(e)e.textContent=t;let m=$('mapstatus');if(m)m.textContent=t};refreshRealWeather();status((fromCache?'Carte Pau restaurée depuis le cache':'Pau réel chargé')+' · '+map.edges.length.toLocaleString('fr-FR')+' segments · bâtiments en attente');console.info('OVERDRIVE carte territoriale chargée',map.nodes.length,'nœuds',map.edges.length,'segments',fromCache?'(cache)':'(réseau)');beginDecorLoading(box);if(!$('overlay').hidden)renderMenu();return true}
 async function loadDefaultTerritory(){const box=territoryBounds(),key=mapCacheKey({territoryId:territoryConfig.id,bbox:box}),status=t=>{let e=$('map-load-status');if(e)e.textContent=t;let m=$('mapstatus');if(m)m.textContent=t};let cached=null;try{cached=await restoreMapCache(key)}catch(error){console.warn('Lecture du cache cartographique impossible',error)}if(cached?.data&&Date.now()-(cached.cachedAt||0)<30*24*60*60*1000){status('Restauration de la carte depuis le cache local…');return activateDefaultTerritoryData(cached.data,box,true)}status('Chargement de la carte locale de '+territoryConfig.displayName+'…');try{const r=await fetch(territoryConfig.data.roads,{cache:'force-cache',headers:{Accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status+' lors du chargement du fichier cartographique');const data=await r.json();return activateDefaultTerritoryData(data,box,false)}catch(networkError){console.warn('Chargement réseau de la carte territoriale impossible',networkError);try{if(!cached?.data)cached=await restoreMapCache(key);if(!cached?.data)throw Error('Aucune carte correspondante dans le cache');return activateDefaultTerritoryData(cached.data,box,true)}catch(cacheError){status('Carte indisponible : '+networkError.message+' · cache : '+cacheError.message);console.error('Carte territoriale indisponible',cacheError);return false}}}
+
+// ---- Bâtiments mesurés IGN BD TOPO (France) -------------------------------
+// WFS Géoplateforme sans clé, CORS ouvert (vérifié le 24/12/2026 sur Pau,
+// Paris et une zone rurale) : BDTOPO_V3:batiment en GeoJSON, pagination
+// COUNT/STARTINDEX, attributs hauteur/étages/usage/matériaux. Licence
+// Ouverte Etalab 2.0, attribution © IGN affichée dans le HUD.
+// En France, ces empreintes mesurées remplacent les bâtiments OSM
+// (routes, noms et commerces restent OSM) ; tout échec retombe sur OSM.
+const IGN_BUILDING_PROPS='cleabs,nature,usage_1,usage_2,construction_legere,nombre_de_logements,nombre_d_etages,materiaux_des_murs,materiaux_de_la_toiture,hauteur,altitude_minimale_toit,altitude_maximale_toit,geometrie';
+function isFranceTerritory(){return String(territoryConfig?.countryCode||'').toUpperCase()==='FR'}
+async function fetchIgnBuildings(box,options={}){
+ const pageSize=5000,maxFeatures=options.maxFeatures||40000;
+ const features=[],seen=new Set();let start=0,total=Infinity;
+ while(features.length<Math.min(total,maxFeatures)){
+  const params=new URLSearchParams({SERVICE:'WFS',VERSION:'2.0.0',REQUEST:'GetFeature',TYPENAMES:'BDTOPO_V3:batiment',SRSNAME:'CRS:84',BBOX:box[1]+','+box[0]+','+box[3]+','+box[2]+',CRS:84',COUNT:String(pageSize),STARTINDEX:String(start),OUTPUTFORMAT:'application/json',PROPERTYNAME:IGN_BUILDING_PROPS});
+  const response=await fetch('https://data.geopf.fr/wfs/ows?'+params.toString(),{headers:{Accept:'application/geo+json,application/json'},signal:AbortSignal.timeout(options.timeout||30000),cache:'force-cache'});
+  if(!response.ok)throw Error('IGN BD TOPO HTTP '+response.status);
+  const json=await response.json();
+  if(!Array.isArray(json.features))throw Error('Réponse IGN BD TOPO invalide');
+  total=Number(json.numberMatched)||json.features.length;
+  if(total>maxFeatures&&options.strictCap)throw Error('Zone IGN trop dense ('+total.toLocaleString('fr-FR')+' bâtiments)');
+  for(const feature of json.features){
+   const id=feature.properties?.cleabs||feature.id;
+   if(id&&seen.has(id))continue;
+   if(id)seen.add(id);
+   features.push(feature);
+  }
+  if(options.onProgress)options.onProgress(features.length,Math.min(total,maxFeatures));
+  if(!json.features.length)break;
+  start+=json.features.length;
+ }
+ return {features,total,truncated:total>features.length};
+}
+// Ajoute des éléments bâtiments (IGN convertis ou OSM) à la carte.
+function addBuildingElements(elements,box,tile=null){
+ const origin=map.geoOrigin;let added=0;
+ for(const way of elements||[]){
+  if(!way.tags?.building||!Array.isArray(way.geometry)||way.geometry.length<4)continue;
+  const g=way.geometry;
+  let lat=0,lon=0;for(const pt of g){lat+=pt.lat;lon+=pt.lon}
+  lat/=g.length;lon/=g.length;
+  if(box&&(lat<box[0]-.002||lat>box[2]+.002||lon<box[1]-.002||lon>box[3]+.002))continue;
+  const poly=g.map(pt=>({x:World.lonDelta(pt.lon,origin.lon)*111320*origin.cos,y:(origin.lat-pt.lat)*111320}));
+  if(!poly.every(pt=>Number.isFinite(pt.x)&&Number.isFinite(pt.y)))continue;
+  if(dist(poly[0],poly[poly.length-1])<.5)poly.pop();
+  if(poly.length<3)continue;
+  const before=map.buildings.length;
+  building(map,poly,Number(way.tags.height)||Number(way.tags['building:levels'])*3||7,tile,way.tags);
+  if(map.buildings.length===before)continue;
+  const item=map.buildings[map.buildings.length-1];
+  for(let gx=Math.floor(item.minX/64);gx<=Math.floor(item.maxX/64);gx++)for(let gy=Math.floor(item.minY/64);gy<=Math.floor(item.maxY/64);gy++){
+   const key=gx+','+gy;if(!map.grid.has(key))map.grid.set(key,[]);map.grid.get(key).push(item);
+  }
+  added++;
+ }
+ return added;
+}
+// Charge les bâtiments IGN d'une zone française ; false si repli OSM requis.
+async function loadIgnBuildings(box,osmElements=[],status=()=>{}){
+ const {features,total,truncated}=await fetchIgnBuildings(box,{onProgress:(done,all)=>status('Bâtiments mesurés IGN BD TOPO… '+done.toLocaleString('fr-FR')+'/'+all.toLocaleString('fr-FR'))});
+ const ignElements=World.ignBuildingsToElements(features);
+ if(ignElements.length<20)throw Error('Bâtiments IGN trop peu nombreux ('+ignElements.length+')');
+ const merged=World.mergeIgnBuildings(osmElements,ignElements);
+ const added=addBuildingElements(merged.filter(e=>e.tags?.building),box);
+ if(added<20)throw Error('Bâtiments IGN non exploitables');
+ map.buildingSource='IGN BD TOPO';
+ window.__ignBuildings={loaded:true,features:features.length,total,added,truncated,error:''};
+ status('Bâtiments mesurés IGN BD TOPO · '+added.toLocaleString('fr-FR')+' empreintes · © IGN');
+ return added;
+}
 async function fetchTerritoryBuildingData(box){const [s,w,n,e]=box,midLat=(s+n)/2,midLon=(w+e)/2,tiles=[[s,w,midLat,midLon],[s,midLon,midLat,e],[midLat,w,n,midLon],[midLat,midLon,n,e]],servers=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];let all=new Map();for(let ti=0;ti<tiles.length;ti++){const b=tiles[ti],query='[out:json][timeout:90];way[\"building\"]('+b.join(',')+');out body geom;';let lastError=null,done=false;for(let attempt=0;attempt<servers.length&&!done;attempt++){try{const url=servers[(ti+attempt)%servers.length]+'?data='+encodeURIComponent(query);const response=await fetch(url,{headers:{Accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const json=await response.json();if(!Array.isArray(json.elements))throw Error('Réponse OSM invalide');for(const way of json.elements)if((way.type==='node'&&way.tags?.natural==='tree')||(way.type==='way'&&Array.isArray(way.geometry)&&way.geometry.length>=2))all.set(way.type+way.id,way);done=true}catch(err){lastError=err}}if(!done)throw Error('Tuile '+(ti+1)+'/4 : '+(lastError?.message||'serveur indisponible'))}return{elements:[...all.values()],source:'Overpass API',license:'ODbL 1.0',attribution:'© OpenStreetMap contributors',bbox:box}}
 window.__pauBuildingDiag={stage:'initialisation',downloaded:0,ways:0,projected:0,added:0,gridCells:0,candidates:0,visible:0,error:'',origin:null};
 function showPauBuildingDiag(){}
-async function loadTerritoryBuildings(force=false){if(territoryConfig?.layers?.buildings===false)return false;const d=window.__pauBuildingDiag;if(buildingsLoading){d.stage='chargement déjà en cours';showPauBuildingDiag();return false}if(buildingsLoaded&&!force){d.stage='déjà chargé';showPauBuildingDiag();return true}if(!pauRoadData?.elements?.length||!map?.geoOrigin){d.stage='pré-requis absents';d.error='pauRoadData ou map.geoOrigin absent';showPauBuildingDiag();return false}buildingsLoading=true;const box=territoryBounds();const status=t=>{let e=$('map-load-status');if(e)e.textContent=t;let m=$('mapstatus');if(m)m.textContent=t};d.stage='lecture du fichier OSM';d.error='';d.origin={lat:map.geoOrigin.lat,lon:map.geoOrigin.lon,cos:map.geoOrigin.cos};showPauBuildingDiag();status('Chargement des bâtiments OpenStreetMap…');try{let extra=null;try{const r=await fetch(territoryConfig.data.buildings,{cache:'no-store',headers:{Accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status);extra=await r.json()}catch(err){console.warn('Fichier local des bâtiments indisponible, repli Overpass',err);d.stage='repli Overpass';showPauBuildingDiag();status('Récupération des bâtiments OSM…');extra=await fetchTerritoryBuildingData(box)}const items=Array.isArray(extra.elements)?extra.elements:[];const ways=items.filter(w=>w.tags?.building&&Array.isArray(w.geometry)&&w.geometry.length>=4);d.downloaded=items.length;d.ways=ways.length;d.stage='projection des empreintes et de la végétation';map.vegetation=map.vegetation||[];const origin=map.geoOrigin,projectPoint=p=>({x:(Number(p.lon)-origin.lon)*111320*origin.cos,y:(origin.lat-Number(p.lat))*111320});for(const item of items){const tags=item.tags||{};if(item.type==='node'&&tags.natural==='tree'&&Number.isFinite(item.lat)&&Number.isFinite(item.lon)){const p=projectPoint(item);map.vegetation.push({kind:'tree',type:tags.leaf_type||'broadleaved',x:p.x,y:p.y})}else if(item.type==='way'&&Array.isArray(item.geometry)&&item.geometry.length>=2&&!tags.building){const area=/^(forest|grass|meadow|orchard|vineyard|allotments)$/.test(tags.landuse||'')||/^(wood|scrub|heath|grassland)$/.test(tags.natural||'');const lineFeature=tags.natural==='tree_row'||tags.barrier==='hedge';const parkFeature=/^(park|garden)$/.test(tags.leisure||'');const poly=item.geometry.map(projectPoint);if(poly.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))){if(parkFeature&&poly.length>=3)map.parks.push(poly);if(area||lineFeature)map.vegetation.push({kind:area?'area':'line',type:tags.natural||tags.landuse||'hedge',poly,...bbox(poly)})}}}showPauBuildingDiag();if(ways.length<100)throw Error('Données de bâtiments incomplètes ('+ways.length+')');let added=0,gridCells=0,projected=0;for(const way of ways){const g=way.geometry;let minLat=Infinity,maxLat=-Infinity,minLon=Infinity,maxLon=-Infinity;for(const p of g){minLat=Math.min(minLat,p.lat);maxLat=Math.max(maxLat,p.lat);minLon=Math.min(minLon,p.lon);maxLon=Math.max(maxLon,p.lon)}if(maxLat<box[0]||minLat>box[2]||maxLon<box[1]||minLon>box[3])continue;const poly=g.map(projectPoint);projected++;if(!poly.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)))continue;if(dist(poly[0],poly[poly.length-1])<.5)poly.pop();if(poly.length<3)continue;const beforeBuildings=map.buildings.length;building(map,poly,Number(way.tags.height)||Number(way.tags['building:levels'])*3||7,null,way.tags);if(map.buildings.length===beforeBuildings)continue;const item=map.buildings[map.buildings.length-1];for(let gx=Math.floor(item.minX/64);gx<=Math.floor(item.maxX/64);gx++)for(let gy=Math.floor(item.minY/64);gy<=Math.floor(item.maxY/64);gy++){const key=gx+','+gy;if(!map.grid.has(key))map.grid.set(key,[]);map.grid.get(key).push(item);gridCells++}added++}d.projected=projected;d.added=added;d.gridCells=gridCells;d.stage='chargement terminé';if(added<100)throw Error('Seulement '+added+' empreintes ajoutées à la carte');buildingsLoaded=true;loadedMap={...loadedMap,buildingData:extra};await cacheMap(loadedMap).catch(()=>{});hud();minimap();status('Pau réel · '+map.edges.length.toLocaleString('fr-FR')+' segments · '+map.buildings.length.toLocaleString('fr-FR')+' bâtiments · © OpenStreetMap');console.info('PAU OVERDRIVE diagnostic bâtiments',JSON.stringify(d));showPauBuildingDiag();return true}catch(e){d.stage='échec';d.error=e.message||String(e);status('Rues chargées · bâtiments indisponibles : '+d.error);console.warn('Chargement des bâtiments OSM impossible',e);showPauBuildingDiag();return false}finally{buildingsLoading=false}}
+async function loadTerritoryBuildings(force=false){if(territoryConfig?.layers?.buildings===false&&!isFranceTerritory())return false;const d=window.__pauBuildingDiag;if(buildingsLoading){d.stage='chargement déjà en cours';showPauBuildingDiag();return false}if(buildingsLoaded&&!force){d.stage='déjà chargé';showPauBuildingDiag();return true}if(!pauRoadData?.elements?.length||!map?.geoOrigin){d.stage='pré-requis absents';d.error='pauRoadData ou map.geoOrigin absent';showPauBuildingDiag();return false}buildingsLoading=true;const box=territoryBounds();const status=t=>{let e=$('map-load-status');if(e)e.textContent=t;let m=$('mapstatus');if(m)m.textContent=t};d.stage='lecture du fichier OSM';d.error='';d.origin={lat:map.geoOrigin.lat,lon:map.geoOrigin.lon,cos:map.geoOrigin.cos};showPauBuildingDiag();status('Chargement des bâtiments…');try{
+  if(isFranceTerritory()){
+   try{
+    d.stage='chargement IGN BD TOPO';
+    const added=await loadIgnBuildings(box,pauRoadData?.elements||[],status);
+    d.downloaded=window.__ignBuildings?.features||added;d.ways=added;d.projected=added;d.added=added;d.stage='chargement IGN terminé';d.error='';
+    buildingsLoaded=true;hud();minimap();
+    status(map.name+' · '+map.buildings.length.toLocaleString('fr-FR')+' bâtiments mesurés IGN BD TOPO · © IGN · routes © OpenStreetMap');
+    return true;
+   }catch(ignError){
+    window.__ignBuildings={loaded:false,error:ignError.message};
+    console.warn('Bâtiments IGN indisponibles, repli OpenStreetMap',ignError);
+    status('IGN indisponible, bâtiments OpenStreetMap en repli…');
+   }
+  }
+  let extra=null;try{const r=await fetch(territoryConfig.data.buildings,{cache:'no-store',headers:{Accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status);extra=await r.json()}catch(err){console.warn('Fichier local des bâtiments indisponible, repli Overpass',err);d.stage='repli Overpass';showPauBuildingDiag();status('Récupération des bâtiments OSM…');extra=await fetchTerritoryBuildingData(box)}const items=Array.isArray(extra.elements)?extra.elements:[];const ways=items.filter(w=>w.tags?.building&&Array.isArray(w.geometry)&&w.geometry.length>=4);d.downloaded=items.length;d.ways=ways.length;d.stage='projection des empreintes et de la végétation';map.vegetation=map.vegetation||[];const origin=map.geoOrigin,projectPoint=p=>({x:(Number(p.lon)-origin.lon)*111320*origin.cos,y:(origin.lat-Number(p.lat))*111320});for(const item of items){const tags=item.tags||{};if(item.type==='node'&&tags.natural==='tree'&&Number.isFinite(item.lat)&&Number.isFinite(item.lon)){const p=projectPoint(item);map.vegetation.push({kind:'tree',type:tags.leaf_type||'broadleaved',x:p.x,y:p.y})}else if(item.type==='way'&&Array.isArray(item.geometry)&&item.geometry.length>=2&&!tags.building){const area=/^(forest|grass|meadow|orchard|vineyard|allotments)$/.test(tags.landuse||'')||/^(wood|scrub|heath|grassland)$/.test(tags.natural||'');const lineFeature=tags.natural==='tree_row'||tags.barrier==='hedge';const parkFeature=/^(park|garden)$/.test(tags.leisure||'');const poly=item.geometry.map(projectPoint);if(poly.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))){if(parkFeature&&poly.length>=3)map.parks.push(poly);if(area||lineFeature)map.vegetation.push({kind:area?'area':'line',type:tags.natural||tags.landuse||'hedge',poly,...bbox(poly)})}}}showPauBuildingDiag();if(ways.length<100)throw Error('Données de bâtiments incomplètes ('+ways.length+')');let added=0,gridCells=0,projected=0;for(const way of ways){const g=way.geometry;let minLat=Infinity,maxLat=-Infinity,minLon=Infinity,maxLon=-Infinity;for(const p of g){minLat=Math.min(minLat,p.lat);maxLat=Math.max(maxLat,p.lat);minLon=Math.min(minLon,p.lon);maxLon=Math.max(maxLon,p.lon)}if(maxLat<box[0]||minLat>box[2]||maxLon<box[1]||minLon>box[3])continue;const poly=g.map(projectPoint);projected++;if(!poly.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)))continue;if(dist(poly[0],poly[poly.length-1])<.5)poly.pop();if(poly.length<3)continue;const beforeBuildings=map.buildings.length;building(map,poly,Number(way.tags.height)||Number(way.tags['building:levels'])*3||7,null,way.tags);if(map.buildings.length===beforeBuildings)continue;const item=map.buildings[map.buildings.length-1];for(let gx=Math.floor(item.minX/64);gx<=Math.floor(item.maxX/64);gx++)for(let gy=Math.floor(item.minY/64);gy<=Math.floor(item.maxY/64);gy++){const key=gx+','+gy;if(!map.grid.has(key))map.grid.set(key,[]);map.grid.get(key).push(item);gridCells++}added++}d.projected=projected;d.added=added;d.gridCells=gridCells;d.stage='chargement terminé';if(added<100)throw Error('Seulement '+added+' empreintes ajoutées à la carte');buildingsLoaded=true;loadedMap={...loadedMap,buildingData:extra};await cacheMap(loadedMap).catch(()=>{});hud();minimap();status(map.name+' · '+map.edges.length.toLocaleString('fr-FR')+' segments · '+map.buildings.length.toLocaleString('fr-FR')+' bâtiments · © OpenStreetMap');console.info('PAU OVERDRIVE diagnostic bâtiments',JSON.stringify(d));showPauBuildingDiag();return true}catch(e){d.stage='échec';d.error=e.message||String(e);status('Rues chargées · bâtiments indisponibles : '+d.error);console.warn('Chargement des bâtiments OSM impossible',e);showPauBuildingDiag();return false}finally{buildingsLoading=false}}
 (async()=>{await loadTerritoryConfig();const ok=await loadDefaultTerritory();if(!ok){const dlg=$('dialog');if(dlg)dlg.innerHTML='<h2>Carte de Pau indisponible</h2><p>Le fichier cartographique local n’a pas pu être chargé. Vérifie le déploiement GitHub Pages puis recharge la page.</p><button class="primary" onclick="location.reload()">Réessayer</button>';return}renderMenu();requestAnimationFrame(loop)})().catch(e=>{console.error('Initialisation du jeu impossible',e);const dlg=$('dialog');if(dlg)dlg.innerHTML='<h2>Erreur au démarrage</h2><p>'+escapeHTML(e.message||String(e))+'</p><button class="primary" onclick="location.reload()">Réessayer</button>'});
-window.overdrive={getState:()=>({running,mode,heat,elapsed,keys:{...keys},player:player?{...player}:null,territory:{id:territoryConfig?.id||null,name:territoryConfig?.displayName||null,countryCode:territoryConfig?.countryCode||'',drivingSide:World.drivingSideForCountry(territoryConfig?.countryCode)},streaming:{enabled:!!map?.streaming,tilesLoaded:[...streamTiles.values()].filter(t=>t.state==='loaded').length,loading:streamLoading},map:map?{name:map.name,source:map.source,edges:map.edges.length,buildings:map.buildings.length,vegetation:map.vegetation?.length||0}:{name:territoryConfig?.displayName||'Chargement',source:'loading',edges:0,buildings:0,vegetation:0},mission:mission?{...mission}:null,save:{...save}}),parseOSM:(d,n,b)=>{let m=parseOSM(d,n,b);return {nodes:m.nodes.length,edges:m.edges.length,buildings:m.buildings.length}},getSnapshot:()=>({territoryId:territoryConfig?.id||null,source:territoryConfig?.sources?.roads||'OpenStreetMap',license:'ODbL 1.0',bbox:territoryBounds()})};
+window.overdrive={getState:()=>({running,mode,heat,elapsed,keys:{...keys},player:player?{...player}:null,territory:{id:territoryConfig?.id||null,name:territoryConfig?.displayName||null,countryCode:territoryConfig?.countryCode||'',drivingSide:World.drivingSideForCountry(territoryConfig?.countryCode)},streaming:{enabled:!!map?.streaming,tilesLoaded:[...streamTiles.values()].filter(t=>t.state==='loaded').length,loading:streamLoading},map:map?{name:map.name,source:map.source,buildingSource:map.buildingSource||'OpenStreetMap',edges:map.edges.length,buildings:map.buildings.length,vegetation:map.vegetation?.length||0}:{name:territoryConfig?.displayName||'Chargement',source:'loading',edges:0,buildings:0,vegetation:0},mission:mission?{...mission}:null,save:{...save}}),parseOSM:(d,n,b)=>{let m=parseOSM(d,n,b);return {nodes:m.nodes.length,edges:m.edges.length,buildings:m.buildings.length}},getSnapshot:()=>({territoryId:territoryConfig?.id||null,source:territoryConfig?.sources?.roads||'OpenStreetMap',license:'ODbL 1.0',bbox:territoryBounds()})};

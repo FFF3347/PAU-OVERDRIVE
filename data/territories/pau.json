@@ -22,7 +22,7 @@
   },
   "sources": {
     "roads": "OpenStreetMap",
-    "buildings": "OpenStreetMap",
+    "buildings": "IGN BD TOPO (repli OpenStreetMap)",
     "vegetation": "OpenStreetMap + IGN BD TOPO",
     "powerNetwork": "OpenStreetMap + IGN BD TOPO",
     "enedisHta": "Enedis Open Data"

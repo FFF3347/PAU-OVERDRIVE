@@ -98,7 +98,7 @@ assert.equal(World.approxTimezoneForLon(139.7), 'Etc/GMT-9'); // Tokyo
 assert.equal(World.approxTimezoneForLon(-74), 'Etc/GMT+5');   // New York
 
 // Cache tuiles : clé stable, élagage TTL + plafonds
-assert.equal(World.tileCacheKey([43.3, -0.33, 43.31, -0.32]), 'tile:43.30000,-0.33000,43.31000,-0.32000');
+assert.equal(World.tileCacheKey([43.3, -0.33, 43.31, -0.32]), 'tile2:43.30000,-0.33000,43.31000,-0.32000');
 const now = 100 * 24 * 3600 * 1000;
 const prune = World.pruneTileEntries([
   { key: 'fresh', cachedAt: now - 1000, bytes: 100 },
@@ -243,4 +243,63 @@ assert.equal(World.buildingVolumes(volCases.long, 'hipped').volumes[0].kind, 'ga
 assert.ok(World.buildingVolumes(volCases.lShape, 'gabled').volumes.length >= 2, 'L décomposé');
 assert.equal(World.buildingVolumes(volCases.long, 'flat').volumes[0].kind, 'flat');
 
-console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings');
+
+// IGN BD TOPO : codes matériaux, mapping usage, conversion, fusion
+assert.equal(World.ignRoofMaterial('10'), 'tiles');
+assert.equal(World.ignRoofMaterial('20'), 'slate');
+assert.equal(World.ignRoofMaterial('30'), 'metal');
+assert.equal(World.ignRoofMaterial('90'), '');
+assert.equal(World.ignRoofMaterial(null), '');
+assert.equal(World.ignWallMaterial('10'), 'stone');
+assert.equal(World.ignWallMaterial('23'), 'brick');
+assert.equal(World.ignWallMaterial('00'), '');
+
+const ignHouse = World.ignBuildingTags({ cleabs: 'BATIMENT1', nature: 'Indifférenciée', usage_1: 'Résidentiel', hauteur: 6.4, nombre_d_etages: 2, nombre_de_logements: 1, materiaux_de_la_toiture: '10', materiaux_des_murs: '10', altitude_minimale_toit: 210.1, altitude_maximale_toit: 213.3 });
+assert.equal(ignHouse.building, 'residential');
+assert.equal(ignHouse.height, '6.4');
+assert.equal(ignHouse['building:levels'], '2');
+assert.equal(ignHouse['roof:material'], 'tiles');
+assert.equal(ignHouse['building:material'], 'stone');
+assert.equal(ignHouse['roof:height'], '3.2');
+assert.equal(ignHouse['source:building'], 'IGN BD TOPO');
+assert.equal(World.ignBuildingTags({ usage_1: 'Résidentiel', nombre_d_etages: 7 }).building, 'apartments');
+assert.equal(World.ignBuildingTags({ usage_1: 'Commercial et services' }).building, 'commercial');
+assert.equal(World.ignBuildingTags({ usage_1: 'Industriel' }).building, 'industrial');
+assert.equal(World.ignBuildingTags({ usage_1: 'Agricole' }).building, 'barn');
+assert.equal(World.ignBuildingTags({ usage_1: 'Annexe', construction_legere: true }).building, 'shed');
+assert.equal(World.ignBuildingTags({ nature: 'Église', usage_1: 'Religieux' }).building, 'church');
+assert.equal(World.ignBuildingTags({ nature: 'Serre', usage_1: 'Agricole' }).building, 'greenhouse');
+assert.equal(World.ignBuildingTags({ usage_1: 'Sportif' }).building, 'sports_hall');
+assert.equal(World.ignBuildingTags({ usage_1: 'Indifférencié' }).building, 'yes');
+assert.equal(World.ignBuildingTags({ hauteur: 0 })['height'], undefined);
+
+// Hauteur de toit mesurée : pente prouvée, plat prouvé, provenance measured
+const ignStyle = World.buildingStyle(ignHouse, 'ign1', { countryCode: 'FR', latitude: 43.33, longitude: -.327, area: 120, aspect: 1.5, height: 6.4, source: 'IGN' });
+assert.equal(ignStyle.roofMaterial, 'tiles');
+assert.ok(ignStyle.roofShape !== 'flat', 'faîtage mesuré 3,2 m = toit en pente');
+assert.equal(ignStyle.provenance.height, 'measured');
+assert.equal(ignStyle.provenance.roofShape, 'measured');
+assert.equal(ignStyle.provenance.levels, 'measured');
+assert.equal(ignStyle.provenance.footprint, 'measured');
+const ignFlat = World.buildingStyle({ building: 'commercial', height: '5', 'roof:height': '0.1', 'source:building': 'IGN BD TOPO' }, 'ign2', { countryCode: 'FR', latitude: 43.33, longitude: -.327, area: 900, aspect: 1.4, height: 5, source: 'IGN' });
+assert.equal(ignFlat.roofShape, 'flat', 'écart de toit mesuré ~0 = toit plat');
+
+// Conversion GeoJSON MultiPolygon 3D -> éléments, déduplication par cleabs
+const square = [[[-.33, 43.33, 200], [-.329, 43.33, 200], [-.329, 43.331, 200], [-.33, 43.331, 200], [-.33, 43.33, 200]]];
+const feature = { type: 'Feature', properties: { cleabs: 'BATIMENT9', usage_1: 'Résidentiel', hauteur: 7 }, geometry: { type: 'MultiPolygon', coordinates: [square] } };
+const converted = World.ignBuildingsToElements([feature, feature, { geometry: null }, null]);
+assert.equal(converted.length, 1, 'doublon cleabs et géométries invalides écartés');
+assert.equal(converted[0].tags.building, 'residential');
+assert.equal(converted[0].geometry.length, 5);
+assert.equal(converted[0].geometry[0].lat, 43.33);
+
+// Fusion : IGN prioritaire, commerce OSM reporté, repli si IGN vide
+const osmShop = { type: 'way', id: 42, tags: { building: 'retail', shop: 'bakery', name: 'Boulangerie' }, geometry: converted[0].geometry };
+const osmRoad = { type: 'way', id: 7, tags: { highway: 'residential', name: 'Rue Test' }, geometry: converted[0].geometry };
+const merged = World.mergeIgnBuildings([osmShop, osmRoad], World.ignBuildingsToElements([feature]));
+assert.equal(merged.filter(e => e.tags.building).length, 1, 'un seul bâtiment, celui IGN');
+assert.equal(merged.find(e => e.tags.building).tags.shop, 'bakery', 'commerce OSM reporté sur IGN');
+assert.equal(merged.find(e => e.tags.building).tags.name, 'Boulangerie');
+assert.ok(merged.some(e => e.tags.highway), 'routes OSM conservées');
+assert.deepEqual(World.mergeIgnBuildings([osmShop], []), [osmShop], 'IGN vide = repli OSM intégral');
+console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback');
