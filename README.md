@@ -45,6 +45,7 @@ Jeu de conduite arcade sur cartes réelles OpenStreetMap : pars de Pau, territoi
 - Validation statique JavaScript, manifestes territoriaux et configuration desktop dans GitHub Actions.
 - Panneaux et noms de rues : rue courante dans le HUD, panneaux aux intersections proches, étiquettes sur les grands axes et la minimap.
 - Sens de circulation local : côté de conduite selon le pays du territoire (recherche d'adresse ou géocodage inverse), sens uniques OSM (`oneway`, ronds-points, autoroutes) respectés par le trafic et les itinéraires de poursuite.
+- Bâtiments réalistes, style cartoon/manga : aplats saturés, ombrage cel en paliers nets, contours encrés, motifs dessinés plutôt que photos ; réalisme des formes, des données et de la lumière, pas photoréalisme. Style déduit des tags OpenStreetMap (type, couleurs et matériaux de façade/toit, forme de toit, étages, commerce au rez-de-chaussée) avec replis déterministes par empreinte ; toitures en pente 2 ou 4 pans par défaut pour l'habitat français (OSM ne dit presque jamais roof:shape : à Pau, 94,5 % des bâtiments sont building=yes, le jeu devine donc la pente sauf preuve contraire — tour, hangar, grand commerce, toit plat explicite), tuiles terre cuite dans le Sud-Ouest, ardoise au nord/ouest, zinc pour l'immeuble parisien ; géométrie globale simplifiée : l'empreinte cadastrale est simplifiée puis décomposée en 1 à 3 volumes rectangulaires alignés sur les murs dominants, chacun avec un toit propre 2 ou 4 pans lisible en cartoon (les collisions gardent l'empreinte réelle), toit plat à acrotère pour les volumes réellement plats, textures procédurales (tuiles, ardoise, zinc, brique, pierre, verre…), fenêtres par étage éclairées le soir, volets, balcons, vitrines, cheminées, fenêtres de toit et panneaux solaires ; ombrage des façades et pans de toit selon le soleil de l'heure locale, ombres portées au sol, niveau de détail par distance pour protéger les FPS mobiles.
 - Streaming de tuiles : la carte OSM se charge progressivement par tuiles de 1 km autour du joueur, en anticipant la direction de déplacement, pour rouler au-delà de la zone initiale sans bord apparent. Les tuiles téléchargées sont persistées dans IndexedDB (14 jours, plafonds de nombre et de volume) et réutilisées au rechargement.
 
 Le prototype géographique dépend encore de services publics OSM/Overpass/Nominatim et de services externes. Ils ne constituent pas une infrastructure garantie ni une API commerciale gratuite et illimitée. La version desktop actuelle reste connectée pour les fonctions cartographiques.
@@ -78,7 +79,7 @@ Exploration de la carte, conduite arcade et interactions avec l'environnement.
 ## Architecture et documentation
 
 - `index.html` : interface web et point d'entrée.
-- `js/world.js` : helpers purs testables (noms de rues, sens de circulation, tuiles de streaming), chargés avant le moteur.
+- `js/world.js` : helpers purs testables (noms de rues, sens de circulation, tuiles de streaming, style/toiture/soleil des bâtiments), chargés avant le moteur.
 - `js/main.js` : moteur principal Canvas 2D.
 - `adventure.js` : mode Aventure Dino.
 - `electron/main.cjs` : shell desktop Electron.

@@ -112,4 +112,135 @@ const pruneBytes = World.pruneTileEntries([
 ], { now, maxBytes: 40 });
 assert.deepEqual(pruneBytes, ['b']);
 
-console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache');
+
+// Bâtiments réalistes : hash stable, style depuis tags, soleil, toiture, LOD
+assert.equal(World.stableHash('10,20;30,40'), World.stableHash('10,20;30,40'));
+assert.notEqual(World.stableHash('a'), World.stableHash('b'));
+assert.ok(World.hash01('x') >= 0 && World.hash01('x') < 1);
+const house = World.buildingStyle({ building: 'house', 'building:levels': '2', 'roof:shape': 'gabled', 'roof:material': 'tiles', 'building:colour': '#e8dcc0' }, 'key1');
+assert.equal(house.roofShape, 'gabled');
+assert.equal(house.roofMaterial, 'tiles');
+assert.equal(house.facadeColor, '#e8dcc0');
+assert.equal(house.levels, 2);
+assert.equal(house.groundUse, 'house');
+assert.deepEqual(World.buildingStyle({ building: 'house' }, 'same'), World.buildingStyle({ building: 'house' }, 'same'));
+const shop = World.buildingStyle({ building: 'retail', shop: 'bakery' }, 'key2');
+assert.equal(shop.groundUse, 'shop');
+assert.equal(shop.roofShape, 'flat');
+const tower = World.buildingStyle({ building: 'office', 'building:levels': '18', 'building:material': 'glass' }, 'key3');
+assert.equal(tower.facadeMaterial, 'glass');
+assert.equal(World.parseCssColor('red'), '#a8442f');
+assert.equal(World.parseCssColor('#abc'), '#aabbcc');
+assert.equal(World.parseCssColor('not-a-color'), null);
+assert.equal(World.shadeHex('#808080', .5), '#404040');
+const noon = World.sunVector(12, 43), midnight = World.sunVector(0, 43), morning = World.sunVector(8, 43);
+assert.ok(noon.isDay && noon.z > morning.z && morning.z > 0);
+assert.ok(!midnight.isDay);
+assert.ok(World.faceShade(0, 1, noon) > World.faceShade(0, -1, noon)); // façade sud plus claire à midi (nord)
+const rect = [{ x: 0, y: 0 }, { x: 16, y: 0 }, { x: 16, y: 10 }, { x: 0, y: 10 }];
+const gable = World.roofPlan(rect, 'gabled');
+assert.equal(gable.kind, 'gabled');
+assert.ok(Math.abs(gable.ridge[0].y - 5) < .01 && gable.ridge[1].x > gable.ridge[0].x);
+const hip = World.roofPlan(rect, 'hipped');
+assert.ok(hip.ridge[1].x - hip.ridge[0].x < gable.ridge[1].x - gable.ridge[0].x);
+assert.equal(World.roofPlan(rect, 'flat').kind, 'flat');
+assert.equal(World.roofPlan([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 3 }, { x: 0, y: 3 }], 'gabled').kind, 'gabled'); // petit abri : pente quand même
+// Toit en pente par défaut en France, même sans type ni roof:shape
+// (cas dominant à Pau : building=yes issu du cadastre).
+const pauCtx = { countryCode: 'FR', latitude: 43.33, longitude: -.327, area: 110, aspect: 1.5, height: 7 };
+const unknownFr = World.buildingStyle({ building: 'yes' }, 'pau1', pauCtx);
+assert.ok(unknownFr.roofShape === 'gabled' || unknownFr.roofShape === 'hipped');
+assert.equal(unknownFr.roofMaterial, 'tiles'); // Sud-Ouest : tuiles terre cuite
+assert.equal(unknownFr.provenance.roofShape, 'generated');
+const squareFr = World.buildingStyle({ building: 'yes' }, 'pau2', { ...pauCtx, aspect: 1.05 });
+assert.ok(squareFr.roofShape === 'gabled' || squareFr.roofShape === 'hipped');
+const explicitFlat = World.buildingStyle({ building: 'house', 'roof:shape': 'flat' }, 'pau3', pauCtx);
+assert.equal(explicitFlat.roofShape, 'flat'); // tag explicite respecté
+assert.equal(explicitFlat.provenance.roofShape, 'mapped');
+const frTower = World.buildingStyle({ building: 'apartments', 'building:levels': '14' }, 'pau4', { ...pauCtx, area: 600, height: 42 });
+assert.equal(frTower.roofShape, 'flat'); // pas de pente absurde sur une tour
+const hangar = World.buildingStyle({ building: 'warehouse' }, 'pau5', { ...pauCtx, area: 1800, height: 8 });
+assert.equal(hangar.roofShape, 'flat');
+const bigRetail = World.buildingStyle({ building: 'retail' }, 'pau6', { ...pauCtx, area: 2500, height: 6 });
+assert.equal(bigRetail.roofShape, 'flat');
+const parisFlat = World.buildingStyle({ building: 'apartments', 'building:levels': '6' }, 'paris1', { countryCode: 'FR', latitude: 48.86, longitude: 2.35, area: 420, aspect: 1.8, height: 19 });
+assert.ok(parisFlat.roofShape !== 'flat');
+assert.equal(parisFlat.roofMaterial, 'metal'); // zinc parisien
+const brittany = World.buildingStyle({ building: 'house' }, 'bzh1', { countryCode: 'FR', latitude: 48.4, longitude: -4.5, area: 90, aspect: 1.6, height: 6 });
+assert.ok(brittany.roofMaterial === 'slate' || brittany.roofMaterial === 'tiles' || brittany.roofMaterial === 'metal');
+// Empreintes en L et en T : faîtage accepté.
+const lShape = [{ x: 0, y: 0 }, { x: 14, y: 0 }, { x: 14, y: 6 }, { x: 7, y: 6 }, { x: 7, y: 12 }, { x: 0, y: 12 }];
+assert.equal(World.roofPlan(lShape, 'gabled').kind, 'gabled');
+const tShape = [{ x: 0, y: 0 }, { x: 16, y: 0 }, { x: 16, y: 6 }, { x: 11, y: 6 }, { x: 11, y: 12 }, { x: 5, y: 12 }, { x: 5, y: 6 }, { x: 0, y: 6 }];
+assert.equal(World.roofPlan(tShape, 'hipped').kind, 'hipped');
+// Maison quasi-carrée : faîtage aligné sur les murs, pas en diagonale.
+const squarePlan = World.roofPlan([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 9 }, { x: 0, y: 9 }], 'hipped');
+assert.ok(Math.abs(squarePlan.axis.y) < .01 && Math.abs(squarePlan.center.y - 4.5) < .01);
+assert.equal(house.provenance.roofShape, 'mapped');
+assert.equal(house.provenance.facadeColor, 'mapped');
+assert.equal(World.buildingStyle({ building: 'house' }, 'k').provenance.roofShape, 'generated');
+assert.equal(World.buildingLOD(100), 2);
+assert.equal(World.buildingLOD(500), 1);
+assert.equal(World.buildingLOD(2000), 0);
+
+// Maillage de toiture : couverture exacte, aucun pan croisé, cas capture iPhone.
+const roofCases = {
+  rect, square: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 9 }, { x: 0, y: 9 }],
+  long: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 6 }, { x: 0, y: 6 }],
+  lShape, tShape,
+  irregular: [{ x: 0, y: 0 }, { x: 9, y: 1 }, { x: 15, y: 4 }, { x: 13, y: 9 }, { x: 7, y: 11 }, { x: 2, y: 8 }, { x: -1, y: 4 }],
+  concave: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 12 }, { x: 8, y: 12 }, { x: 8, y: 5 }, { x: 4, y: 5 }, { x: 4, y: 12 }, { x: 0, y: 12 }]
+};
+for (const [name, shape] of Object.entries(roofCases)) {
+  for (const kind of ['gabled', 'hipped']) {
+    const mesh = World.roofMesh(shape, kind, 3);
+    assert.ok(mesh.faces.length > 0, name + ' ' + kind + ' faces');
+    assert.ok(Math.abs(mesh.areaRatio - 1) < .01, name + ' ' + kind + ' couverture exacte: ' + mesh.areaRatio);
+    for (const face of mesh.faces) {
+      assert.equal(face.pts.length, 3);
+      for (const pt of face.pts) assert.ok(Number.isFinite(pt.x + pt.y + pt.h) && pt.h >= 0 && pt.h <= 3.001, name + ' hauteur bornée');
+    }
+    // Bord en 4 pans à hauteur nulle ; pignons en 2 pans fermés par boundary.
+    if (kind === 'hipped') assert.ok(mesh.boundary.every(seg => seg.a.h < .35 && seg.b.h < .35), name + ' égouts bas');
+    if (kind === 'gabled') assert.ok(mesh.boundary.some(seg => Math.max(seg.a.h, seg.b.h) > 1), name + ' pignon présent');
+    assert.ok(mesh.apex && mesh.apex.h > 1.2, name + ' ' + kind + ' faîtage visible');
+  }
+}
+// Débord régulier : l'outline élargi reste simple et plus grand, sans distorsion radiale.
+const offsetRect = World.offsetPolygon(rect, .35);
+assert.ok(offsetRect.length >= 4 && Math.min(...offsetRect.map(p => p.x)) < -.3 && Math.max(...offsetRect.map(p => p.x)) > 16.3);
+// Faîtage du rectangle 2 pans : arêtes hautes le long du grand axe.
+const rectMesh = World.roofMesh(rect, 'gabled', 3);
+assert.ok(rectMesh.creases.some(e => e.a.h > 2.9 && e.b.h > 2.9 && Math.abs(e.a.y - 5) < .6 && Math.abs(e.b.y - 5) < .6), 'faîtage centré');
+assert.equal(World.roofMesh(rect, 'flat', 0).kind, 'flat');
+
+
+// Géométrie globale simplifiée : 1 à 3 volumes rectangulaires lisibles,
+// jamais le maillage détaillé de chaque polygone cadastral.
+const noisy = [{x:0,y:0},{x:8,y:.2},{x:16,y:0},{x:16.2,y:5},{x:16,y:10},{x:9,y:9.8},{x:8,y:10.4},{x:0,y:10},{x:-.2,y:5}];
+assert.ok(World.simplifyFootprint(noisy).length <= 6, 'simplification des sommets quasi-alignés');
+const volCases = {
+  square: [{x:0,y:0},{x:10,y:0},{x:10,y:9},{x:0,y:9}],
+  long: [{x:0,y:0},{x:30,y:0},{x:30,y:8},{x:0,y:8}],
+  lShape: [{x:0,y:0},{x:24,y:0},{x:24,y:9},{x:10,y:9},{x:10,y:20},{x:0,y:20}],
+  tShape: [{x:0,y:0},{x:26,y:0},{x:26,y:8},{x:17,y:8},{x:17,y:20},{x:9,y:20},{x:9,y:8},{x:0,y:8}],
+  irregular: [{x:0,y:0},{x:14,y:1},{x:15,y:4},{x:22,y:5},{x:21,y:12},{x:12,y:13},{x:11,y:18},{x:3,y:17},{x:1,y:9},{x:3,y:8}],
+  capture: [{x:0,y:8},{x:16,y:8},{x:16,y:0},{x:34,y:0},{x:34,y:16},{x:10,y:16},{x:10,y:30},{x:0,y:30}]
+};
+for (const [name, shape] of Object.entries(volCases)) {
+  const result = World.buildingVolumes(shape, 'gabled');
+  assert.ok(result.volumes.length >= 1 && result.volumes.length <= 3, name + ' 1 à 3 volumes');
+  assert.ok(result.coverage > .8, name + ' couverture globale: ' + result.coverage);
+  for (const vol of result.volumes) {
+    assert.equal(vol.corners.length, 4, name + ' volume rectangulaire');
+    assert.ok(vol.kind === 'gabled' || vol.kind === 'hipped', name + ' toit simple');
+    assert.ok(vol.coveredArea / vol.area > .55, name + ' volume pas trop vide');
+    assert.ok(Math.hypot(vol.ridge[1].x - vol.ridge[0].x, vol.ridge[1].y - vol.ridge[0].y) <= vol.along * 2 + .01, name + ' faîtage borné');
+  }
+}
+assert.equal(World.buildingVolumes(volCases.square, 'gabled').volumes[0].kind, 'hipped');
+assert.equal(World.buildingVolumes(volCases.long, 'hipped').volumes[0].kind, 'gabled');
+assert.ok(World.buildingVolumes(volCases.lShape, 'gabled').volumes.length >= 2, 'L décomposé');
+assert.equal(World.buildingVolumes(volCases.long, 'flat').volumes[0].kind, 'flat');
+
+console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings');

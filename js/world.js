@@ -313,7 +313,697 @@
     return remove;
   }
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries };
+  // ---- Bâtiments réalistes -------------------------------------------------
+  // Hash stable (FNV-1a) : le même bâtiment garde toujours le même style,
+  // entre parties, rechargements et tuiles streamées.
+  function stableHash(value) {
+    const text = String(value == null ? '' : value);
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return hash >>> 0;
+  }
+  function hash01(value) { return stableHash(value) / 4294967296; }
+  function pickStable(list, seed) { return list[stableHash(seed) % list.length]; }
+
+  const NAMED_COLORS = { white:'#f2efe8', black:'#2b2b2e', grey:'#8d9299', gray:'#8d9299', silver:'#c0c4c8', red:'#a8442f', brown:'#7a5238', orange:'#c97a3d', yellow:'#d9b84a', beige:'#d8c6a5', cream:'#efe3c8', pink:'#d9a0a8', blue:'#4a6b8a', green:'#5d7a52', slate:'#4c5866', terracotta:'#b06a48' };
+  function parseCssColor(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (!raw) return null;
+    if (NAMED_COLORS[raw]) return NAMED_COLORS[raw];
+    const hex = raw.replace(/^#/, '');
+    if (/^[0-9a-f]{6}$/.test(hex)) return '#' + hex;
+    if (/^[0-9a-f]{3}$/.test(hex)) return '#' + hex.split('').map(c => c + c).join('');
+    return null;
+  }
+  function shadeHex(hex, factor) {
+    const color = parseCssColor(hex) || '#999999';
+    const n = parseInt(color.slice(1), 16);
+    const channel = shift => Math.max(0, Math.min(255, Math.round(((n >> shift) & 255) * factor)));
+    return '#' + [channel(16), channel(8), channel(0)].map(v => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  function normalizeMaterial(value, fallback) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (/brick/.test(raw)) return 'brick';
+    if (/stone|limestone|granite|marble/.test(raw)) return 'stone';
+    if (/glass|mirror/.test(raw)) return 'glass';
+    if (/metal|steel|aluminium|aluminum|zinc|copper/.test(raw)) return 'metal';
+    if (/tile|terracotta|ceramic|clay/.test(raw)) return 'tiles';
+    if (/slate/.test(raw)) return 'slate';
+    if (/concrete|cement/.test(raw)) return 'concrete';
+    if (/wood|timber/.test(raw)) return 'wood';
+    if (/grass|green|vegetat/.test(raw)) return 'vegetal';
+    if (/gravel|asphalt|bitumen|felt|tar/.test(raw)) return 'gravel';
+    if (/plaster|render|stucco/.test(raw)) return 'plaster';
+    return fallback;
+  }
+  function normalizeRoofShape(value, fallback) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (/flat/.test(raw)) return 'flat';
+    if (/hipped|half-hipped|pyramidal/.test(raw)) return 'hipped';
+    if (/gabled|gambrel|mansard|saltbox|round|onion|dome/.test(raw)) return 'gabled';
+    if (/skillion|shed|lean/.test(raw)) return 'skillion';
+    return fallback;
+  }
+
+  /*
+   * Style d'un bâtiment depuis ses tags OSM, avec replis déterministes.
+   * seedKey identifie l'empreinte (coordonnées arrondies) : stable partout.
+   */
+  function buildingStyle(tags, seedKey, context) {
+    const t = tags || {};
+    const ctx = context || {};
+    const seed = String(seedKey || t['addr:street'] || t.name || 'building');
+    const type = String(t.building || 'yes').trim().toLowerCase();
+    const levels = Math.max(0, Math.min(24, Math.round(Number(t['building:levels']) || 0) || 0)); // 0 = inconnu, déduit de la hauteur
+    const roofLevels = Math.max(0, Math.min(4, Math.round(Number(t['roof:levels']) || 0) || 0));
+    const height = Number(ctx.height) || Number(t.height) || 0;
+    const effectiveLevels = levels || (height ? Math.max(1, Math.round(height / 3)) : 0);
+    const area = Number(ctx.area) || 0; // m², 0 = inconnu
+    const aspect = Number(ctx.aspect) || 0; // grand côté / petit côté, 0 = inconnu
+    const country = String(ctx.countryCode || '').trim().toUpperCase();
+    const latitude = Number(ctx.latitude), longitude = Number(ctx.longitude);
+    const houseLike = /^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|residential)$/.test(type);
+    const apartmentLike = /^(apartments|dormitory|hotel|residential)$/.test(type) || effectiveLevels >= 4;
+    const commercial = /^(commercial|retail|supermarket|office|industrial|warehouse|hangar|manufacture)$/.test(type) || !!(t.shop || t.amenity);
+    const church = /^(church|cathedral|chapel|mosque|temple|synagogue)$/.test(type);
+    const small = /^(garage|garages|shed|hut|roof|carport|barn|stable|service)$/.test(type);
+
+    /*
+     * Toit en pente par défaut : en France, l'immense majorité des
+     * toitures d'habitat sont en pente 2 ou 4 pans, mais OSM ne le dit
+     * presque jamais (à Pau, 94,5 % des bâtiments sont building=yes et
+     * seuls 62 sur 31 008 portent roof:shape). Sans tag explicite, on
+     * devine donc « pente » pour l'habitat bas et moyen et les bâtiments
+     * non typés de taille raisonnable, et on ne garde le plat que pour
+     * les cas réellement plats : tours, grands volumes commerciaux /
+     * industriels, très grandes empreintes, matériau plat explicite.
+     */
+    const flatType = /^(industrial|warehouse|hangar|manufacture|supermarket|parking|greenhouse|sports_hall|grandstand|transformer_tower|ruins|construction|roof|hospital)$/.test(type);
+    const modernCommercial = /^(commercial|retail|office)$/.test(type) && (area === 0 || area >= 350 || effectiveLevels >= 4);
+    const tower = effectiveLevels >= 8 || height >= 25;
+    const hugeFootprint = area >= 1400 && !church;
+    const largeFootprint = area >= 800 && !houseLike && !church;
+    const explicitFlatMaterial = /^(gravel|vegetal)$/.test(normalizeMaterial(t['roof:material'], ''));
+    const pitchedByDefault = !flatType && !modernCommercial && !tower && !hugeFootprint && !explicitFlatMaterial &&
+      !(largeFootprint && hash01(seed + ':bigflat') < .8);
+    // 2 pans (gabled) si l'empreinte est allongée, 4 pans (hipped) si
+    // elle est proche du carré, comme les pavillons français ; mélange
+    // déterministe quand l'empreinte est inconnue.
+    const pitchedShape = () => {
+      if (church) return 'gabled';
+      if (small && area > 0 && area < 25 && hash01(seed + ':shed') < .45) return 'skillion';
+      if (aspect >= 1.45) return hash01(seed + ':pans') < .82 ? 'gabled' : 'hipped';
+      if (aspect > 0 && aspect < 1.2) return hash01(seed + ':pans') < .72 ? 'hipped' : 'gabled';
+      return hash01(seed + ':pans') < .55 ? 'gabled' : 'hipped';
+    };
+    let roofShape = pitchedByDefault ? pitchedShape() : 'flat';
+    roofShape = normalizeRoofShape(t['roof:shape'], roofShape);
+    // Matériau par défaut selon le lieu : tuiles terre cuite dans le
+    // Sud-Ouest (Pau), ardoise au nord/ouest de la France, zinc pour
+    // l'immeuble parisien, tuiles ailleurs en zone tempérée.
+    const inParis = country === 'FR' && latitude > 48.6 && latitude < 49.1 && longitude > 2 && longitude < 2.7;
+    const slateFrance = country === 'FR' && Number.isFinite(latitude) && (latitude >= 47 || (longitude < -1 && latitude >= 45.8));
+    const defaultRoofMaterial = church ? 'slate'
+      : roofShape === 'flat' ? pickStable(['gravel', 'gravel', 'vegetal', 'metal'], seed + ':roofmat')
+      : inParis && (apartmentLike || effectiveLevels >= 4) ? pickStable(['metal', 'metal', 'metal', 'slate'], seed + ':roofmat')
+      : slateFrance ? pickStable(['slate', 'slate', 'slate', 'tiles', 'metal'], seed + ':roofmat')
+      : country === 'FR' || !country ? pickStable(['tiles', 'tiles', 'tiles', 'tiles', 'tiles', 'tiles', 'tiles', 'tiles', 'slate', 'metal'], seed + ':roofmat')
+      : pickStable(['tiles', 'tiles', 'tiles', 'slate', 'metal'], seed + ':roofmat');
+    const roofMaterial = normalizeMaterial(t['roof:material'], defaultRoofMaterial);
+    const facadeMaterial = normalizeMaterial(t['building:material'], commercial && levels >= 5 ? 'glass' : pickStable(['plaster', 'plaster', 'brick', 'stone', 'concrete'], seed + ':facade'));
+    const facadePalettes = {
+      plaster: ['#f0d9a8', '#e8c48f', '#f6e7c3', '#e0b48f', '#eec9ae', '#d9c08a'],
+      brick: ['#c25e3e', '#a84a30', '#cf7048', '#b85538'],
+      stone: ['#d3bd8f', '#c2a878', '#dec79c'],
+      concrete: ['#b9beb8', '#a3aaa4', '#c7ccc4'],
+      glass: ['#57a8c8', '#3f8fb5', '#74bcd4'],
+      wood: ['#9a7350', '#86603f', '#a9835c'],
+      metal: ['#8d979e', '#7c878f']
+    };
+    const roofPalettes = {
+      tiles: ['#c85a38', '#b04a2e', '#d66a42', '#a03e28'],
+      slate: ['#46586e', '#38485e', '#546a82'],
+      metal: ['#7e8a90', '#6d7a80', '#93a0a4'],
+      gravel: ['#8b8b84', '#7d7f78', '#97958b'],
+      vegetal: ['#5da24e', '#4c8c40'],
+      wood: ['#7a5c40', '#6b4f36'],
+      concrete: ['#8f918c', '#82847f']
+    };
+    // Provenance façon OpenGeoWorld : mapped = tag OSM présent,
+    // generated = déduit/deviné par le jeu (désactivable à terme).
+    const provenance = {
+      facadeColor: parseCssColor(t['building:colour'] || t['building:color']) ? 'mapped' : 'generated',
+      roofColor: parseCssColor(t['roof:colour'] || t['roof:color']) ? 'mapped' : 'generated',
+      facadeMaterial: t['building:material'] ? 'mapped' : 'generated',
+      roofMaterial: t['roof:material'] ? 'mapped' : 'generated',
+      roofShape: t['roof:shape'] ? 'mapped' : 'generated',
+      levels: levels ? 'mapped' : 'estimated',
+      height: Number(t.height) ? 'measured' : levels ? 'estimated' : 'generated'
+    };
+    return {
+      type, seed: stableHash(seed), levels, roofLevels, houseLike, apartmentLike, commercial, church, small, provenance,
+      roofShape, roofMaterial, facadeMaterial,
+      facadeColor: parseCssColor(t['building:colour'] || t['building:color']) || pickStable(facadePalettes[facadeMaterial] || facadePalettes.plaster, seed + ':facadecolor'),
+      roofColor: parseCssColor(t['roof:colour'] || t['roof:color']) || pickStable(roofPalettes[roofMaterial] || roofPalettes.tiles, seed + ':roofcolor'),
+      roofHeight: Math.max(0, Math.min(12, Number(t['roof:height']) || 0)),
+      groundUse: t.shop ? 'shop' : t.amenity ? 'amenity' : commercial ? 'commercial' : houseLike ? 'house' : 'residential',
+      litRatio: .35 + hash01(seed + ':lit') * .4
+    };
+  }
+
+  /*
+   * Soleil approximatif depuis l'heure locale et la latitude.
+   * Coordonnées monde : x vers l'est, y vers le sud. Le vecteur pointe
+   * vers le soleil ; elevation < 0 la nuit.
+   */
+  function sunVector(hour, latitude) {
+    const h = ((Number(hour) || 0) % 24 + 24) % 24;
+    const lat = Math.max(-70, Math.min(70, Number(latitude) || 43));
+    const dayAngle = (h - 6) / 12 * Math.PI; // 6h lever, 18h coucher (approx.)
+    const maxElevation = Math.max(.18, (72 - Math.abs(lat - 12)) * Math.PI / 180);
+    const elevation = Math.sin(dayAngle) * maxElevation;
+    const hemisphere = lat < 0 ? -1 : 1;
+    const azimuth = Math.PI + (h - 12) / 12 * Math.PI * hemisphere; // midi au sud (nord)
+    const cosEl = Math.cos(Math.max(-.2, Math.min(1.2, elevation)));
+    return {
+      x: Math.sin(azimuth) * cosEl,
+      y: -Math.cos(azimuth) * cosEl,
+      z: Math.sin(elevation),
+      elevation,
+      isDay: elevation > .02,
+      dusk: Math.abs(elevation) <= .16
+    };
+  }
+  // Facteur d'éclairage d'une face de normale horizontale (nx, ny).
+  function faceShade(nx, ny, sun) {
+    if (!sun || !sun.isDay) return .72;
+    const len = Math.hypot(nx, ny) || 1;
+    const dot = (nx / len) * sun.x + (ny / len) * sun.y;
+    return Math.max(.58, Math.min(1.16, .86 + dot * .34 * Math.min(1, sun.z * 2.2)));
+  }
+
+  /*
+   * Plan de toiture : faîtage le long du grand axe de l'empreinte.
+   * L'axe vient du rectangle orienté minimal (angles des murs), pas
+   * d'une PCA qui part en diagonale sur les maisons quasi-carrées.
+   * Rectangles, quasi-rectangles et empreintes en L/T acceptés ; repli
+   * plat seulement si l'empreinte est minuscule ou très irrégulière.
+   * Coordonnées monde {x, y}.
+   */
+  function roofPlan(poly, shape) {
+    if (!Array.isArray(poly) || poly.length < 3 || shape === 'flat') return { kind: 'flat', ridge: null };
+    let best = null;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+      if (len < .8) continue;
+      const axis = { x: dx / len, y: dy / len };
+      const perp = { x: -axis.y, y: axis.x };
+      let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+      for (const p of poly) {
+        const u = p.x * axis.x + p.y * axis.y, v = p.x * perp.x + p.y * perp.y;
+        if (u < uMin) uMin = u; if (u > uMax) uMax = u;
+        if (v < vMin) vMin = v; if (v > vMax) vMax = v;
+      }
+      const area = (uMax - uMin) * (vMax - vMin);
+      if (!best || area < best.area) best = { axis, perp, uMin, uMax, vMin, vMax, area };
+    }
+    if (!best) return { kind: 'flat', ridge: null };
+    let { axis, perp, uMin, uMax, vMin, vMax } = best;
+    // Grand axe = plus grande dimension du rectangle orienté.
+    if (vMax - vMin > uMax - uMin) {
+      const oldAxis = axis; axis = perp; perp = { x: -oldAxis.x, y: -oldAxis.y };
+      const ou = [uMin, uMax]; uMin = vMin; uMax = vMax; vMin = -ou[1]; vMax = -ou[0];
+    }
+    const along = (uMax - uMin) / 2, across = (vMax - vMin) / 2;
+    if (across < .75 || along < 1) return { kind: 'flat', ridge: null };
+    // Empreintes en L/T acceptées : repli plat seulement si l'empreinte
+    // remplit très peu son rectangle orienté (forme vraiment
+    // irrégulière, où un faîtage unique serait absurde).
+    let signedArea = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      signedArea += p.x * q.y - q.x * p.y;
+    }
+    const coverage = Math.abs(signedArea / 2) / Math.max(1, 4 * along * across);
+    if (coverage < .2) return { kind: 'flat', ridge: null };
+    const uMid = (uMin + uMax) / 2, vMid = (vMin + vMax) / 2;
+    const cx = axis.x * uMid + perp.x * vMid, cy = axis.y * uMid + perp.y * vMid;
+    // Faîtage : presque jusqu'aux pignons en 2 pans, raccourci d'environ
+    // la demi-largeur en 4 pans (croupes à ~45°).
+    const ridgeHalf = shape === 'hipped' ? Math.max(0, along - across) : Math.max(0, along - .35);
+    return {
+      kind: shape,
+      center: { x: cx, y: cy },
+      axis,
+      across,
+      along,
+      coverage,
+      ridge: [
+        { x: cx - axis.x * ridgeHalf, y: cy - axis.y * ridgeHalf },
+        { x: cx + axis.x * ridgeHalf, y: cy + axis.y * ridgeHalf }
+      ]
+    };
+  }
+
+  /*
+   * Maillage de toiture robuste pour empreinte quelconque.
+   *
+   * L'ancien rendu reliait les sommets situés d'un même côté du
+   * faîtage en un seul polygone : dès que l'empreinte n'était pas un
+   * rectangle (L, longiligne, cadastre irrégulier), les pans se
+   * croisaient en papillon et ne couvraient pas les murs.
+   *
+   * Ici, l'empreinte (élargie d'un débord régulier) est découpée en
+   * tranches perpendiculaires à l'axe du toit, aux abscisses de tous
+   * ses sommets : chaque tranche intersecte le polygone en intervalles
+   * exacts, subdivisés puis triangulés. La hauteur d'un point est
+   * fonction de sa distance aux égouts (4 pans : tous les bords ;
+   * 2 pans : les bords parallèles à l'axe, les pignons restent
+   * verticaux), plafonnée à la hauteur de toit. Le faîtage émerge de
+   * ce champ de hauteur, suit les ailes en L/T et ne peut pas croiser :
+   * chaque triangle est dans l'empreinte, leur union la couvre
+   * exactement, et seules les arêtes de changement de pente sont
+   * retournées pour l'encrage.
+   */
+  function cleanPolygon(poly) {
+    const pts = [];
+    for (const p of poly || []) {
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 1e-6) pts.push({ x: p.x, y: p.y });
+    }
+    if (pts.length > 1 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) <= 1e-6) pts.pop();
+    return pts;
+  }
+  function polygonSignedArea(poly) {
+    let area = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      area += p.x * q.y - q.x * p.y;
+    }
+    return area / 2;
+  }
+  function segmentsCross(a, b, c, d) {
+    const orient = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    const o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
+    return ((o1 > 1e-9 && o2 < -1e-9) || (o1 < -1e-9 && o2 > 1e-9)) &&
+      ((o3 > 1e-9 && o4 < -1e-9) || (o3 < -1e-9 && o4 > 1e-9));
+  }
+  function polygonIsSimple(poly) {
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        if (segmentsCross(poly[i], poly[(i + 1) % n], poly[j], poly[(j + 1) % n])) return false;
+      }
+    }
+    return true;
+  }
+  // Débord régulier : décalage de chaque mur vers l'extérieur, coins
+  // en onglet borné (biseau si l'onglet part trop loin). Repli sur
+  // l'empreinte d'origine si le résultat n'est pas un polygone simple
+  // plausible (concavité trop étroite pour le débord demandé).
+  function offsetPolygon(poly, distance) {
+    const pts = cleanPolygon(poly);
+    if (pts.length < 3 || !distance) return pts;
+    const area = polygonSignedArea(pts);
+    if (!area) return pts;
+    const normals = pts.map((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1;
+      return area > 0 ? { x: dy / len, y: -dx / len } : { x: -dy / len, y: dx / len };
+    });
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const prev = (i + pts.length - 1) % pts.length;
+      const n1 = normals[prev], n2 = normals[i];
+      const p = pts[i];
+      const a = { x: p.x + n1.x * distance, y: p.y + n1.y * distance };
+      const b = { x: p.x + n2.x * distance, y: p.y + n2.y * distance };
+      const d1 = { x: pts[i].x - pts[prev].x, y: pts[i].y - pts[prev].y };
+      const d2 = { x: pts[(i + 1) % pts.length].x - p.x, y: pts[(i + 1) % pts.length].y - p.y };
+      const denom = d1.x * d2.y - d1.y * d2.x;
+      let miter = null;
+      if (Math.abs(denom) > 1e-9) {
+        const t = ((b.x - a.x) * d2.y - (b.y - a.y) * d2.x) / denom;
+        miter = { x: a.x + d1.x * t, y: a.y + d1.y * t };
+      }
+      if (miter && Math.hypot(miter.x - p.x, miter.y - p.y) <= Math.abs(distance) * 3) out.push(miter);
+      else out.push(a, b);
+    }
+    const cleaned = cleanPolygon(out);
+    const outArea = polygonSignedArea(cleaned);
+    if (cleaned.length < 3 || Math.sign(outArea) !== Math.sign(area)) return pts;
+    const ratio = Math.abs(outArea) / Math.abs(area);
+    if (distance > 0 && (ratio < 1 || ratio > 1.8)) return pts;
+    if (distance < 0 && (ratio > 1 || ratio < .25)) return pts;
+    return polygonIsSimple(cleaned) ? cleaned : pts;
+  }
+  function pointSegmentDistance(p, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+    return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+  }
+
+  function roofMesh(poly, shape, roofH, options) {
+    const opts = options || {};
+    const footprint = cleanPolygon(poly);
+    const plan = roofPlan(footprint, shape);
+    const overhang = opts.overhang == null ? .35 : opts.overhang;
+    const outline = offsetPolygon(footprint, overhang);
+    if (plan.kind === 'flat' || !(roofH > 0)) {
+      return {
+        kind: 'flat', outline, faces: [{ pts: outline.map(p => ({ x: p.x, y: p.y, h: 0 })) }],
+        creases: [], boundary: [], apex: null, axis: plan.axis || { x: 1, y: 0 },
+        across: plan.across || 0, along: plan.along || 0, coverage: plan.coverage || 1, areaRatio: 1
+      };
+    }
+    const axis = plan.axis, perp = { x: -axis.y, y: axis.x };
+    const uv = outline.map(p => ({ u: p.x * axis.x + p.y * axis.y, v: p.x * perp.x + p.y * perp.y }));
+    const uValues = uv.map(p => p.u), vValues = uv.map(p => p.v);
+    const uMin = Math.min(...uValues), uMax = Math.max(...uValues);
+    const vMin = Math.min(...vValues), vMax = Math.max(...vValues);
+    const vMid = (vMin + vMax) / 2;
+    const slope = roofH / Math.max(.8, plan.across);
+    // Égouts : bords à peu près parallèles à l'axe en 2 pans (les
+    // pignons, perpendiculaires, ne font pas chuter la hauteur) ;
+    // tous les bords en 4 pans.
+    const edges = outline.map((p, i) => ({ a: p, b: outline[(i + 1) % outline.length] }));
+    let eaveEdges = edges;
+    if (plan.kind === 'gabled') {
+      const parallel = edges.filter(e => {
+        const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, len = Math.hypot(dx, dy) || 1;
+        return Math.abs((dx * axis.x + dy * axis.y) / len) > .5;
+      });
+      if (parallel.length) eaveEdges = parallel;
+    }
+    const heightAt = p => {
+      if (plan.kind === 'skillion') {
+        const v = p.x * perp.x + p.y * perp.y;
+        return roofH * Math.max(0, Math.min(1, (v - vMin) / Math.max(.1, vMax - vMin)));
+      }
+      let d = Infinity;
+      for (const e of eaveEdges) d = Math.min(d, pointSegmentDistance(p, e.a, e.b));
+      return Math.min(roofH, slope * d);
+    };
+    const stepU = opts.stepU || 2.4, stepV = opts.stepV || 1.8;
+    // Abscisses de coupe : tous les sommets, subdivisées si trop espacées.
+    const critical = [...new Set(uValues.map(u => Math.round(u * 1e4) / 1e4))].sort((a, b) => a - b);
+    const cuts = [];
+    for (let i = 0; i < critical.length; i++) {
+      if (i) {
+        const span = critical[i] - critical[i - 1];
+        const extra = Math.floor(span / stepU);
+        for (let k = 1; k <= extra; k++) cuts.push(critical[i - 1] + span * k / (extra + 1));
+      }
+      cuts.push(critical[i]);
+    }
+    const vAtEdge = (edgeIndex, u) => {
+      const a = uv[edgeIndex], b = uv[(edgeIndex + 1) % uv.length];
+      const t = Math.abs(b.u - a.u) < 1e-9 ? 0 : Math.max(0, Math.min(1, (u - a.u) / (b.u - a.u)));
+      return a.v + (b.v - a.v) * t;
+    };
+    const faces = [];
+    let apex = null;
+    const vertex = (u, v) => {
+      const p = { x: axis.x * u + perp.x * v, y: axis.y * u + perp.y * v };
+      const vertex3 = { x: p.x, y: p.y, h: heightAt(p) };
+      if (!apex || vertex3.h > apex.h) apex = vertex3;
+      return vertex3;
+    };
+    const addFace = pts => {
+      const area2 = Math.abs((pts[1].x - pts[0].x) * (pts[2].y - pts[0].y) - (pts[2].x - pts[0].x) * (pts[1].y - pts[0].y)) / 2;
+      if (area2 < 1e-4) return;
+      const ux = pts[1].x - pts[0].x, uy = pts[1].y - pts[0].y, uz = pts[1].h - pts[0].h;
+      const vx = pts[2].x - pts[0].x, vy = pts[2].y - pts[0].y, vz = pts[2].h - pts[0].h;
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      const len = Math.hypot(nx, ny, nz) || 1;
+      faces.push({ pts, area: area2, normal: { x: nx / len, y: ny / len, z: nz / len } });
+    };
+    for (let s = 0; s + 1 < cuts.length; s++) {
+      const u0 = cuts[s], u1 = cuts[s + 1];
+      if (u1 - u0 < 1e-6) continue;
+      const um = (u0 + u1) / 2;
+      const crossings = [];
+      for (let i = 0; i < uv.length; i++) {
+        const a = uv[i], b = uv[(i + 1) % uv.length];
+        if ((a.u <= um && b.u > um) || (b.u <= um && a.u > um)) crossings.push({ v: vAtEdge(i, um), edge: i });
+      }
+      crossings.sort((p, q) => p.v - q.v);
+      for (let k = 0; k + 1 < crossings.length; k += 2) {
+        const low = crossings[k], high = crossings[k + 1];
+        if (high.v - low.v < 1e-6) continue;
+        const lo0 = vAtEdge(low.edge, u0), hi0 = vAtEdge(high.edge, u0);
+        const lo1 = vAtEdge(low.edge, u1), hi1 = vAtEdge(high.edge, u1);
+        const width = Math.max(hi0 - lo0, hi1 - lo1, high.v - low.v);
+        const rows = Math.max(1, Math.ceil(width / stepV));
+        const fractions = [];
+        for (let r = 0; r <= rows; r++) fractions.push(r / rows);
+        // Le faîtage (v = vMid) est une ligne de coupe : les pans se
+        // rejoignent exactement dessus, sans facette qui le traverse.
+        const ridgeFraction = (vMid - low.v) / (high.v - low.v);
+        if (ridgeFraction > .02 && ridgeFraction < .98) fractions.push(ridgeFraction);
+        fractions.sort((a, b) => a - b);
+        const grid = [u0, u1].map((u, side) => {
+          const lo = side ? lo1 : lo0, hi = side ? hi1 : hi0;
+          return fractions.map(f => vertex(u, lo + (hi - lo) * f));
+        });
+        for (let r = 0; r + 1 < fractions.length; r++) {
+          addFace([grid[0][r], grid[1][r], grid[1][r + 1]]);
+          addFace([grid[0][r], grid[1][r + 1], grid[0][r + 1]]);
+        }
+      }
+    }
+    // Arêtes à encrer : bord du toit et changements de pente nets.
+    const edgeMap = new Map();
+    const keyOf = p => Math.round(p.x * 1000) + ',' + Math.round(p.y * 1000);
+    for (const face of faces) {
+      for (let i = 0; i < 3; i++) {
+        const a = face.pts[i], b = face.pts[(i + 1) % 3];
+        const key = [keyOf(a), keyOf(b)].sort().join('|');
+        if (!edgeMap.has(key)) edgeMap.set(key, { a, b, faces: [] });
+        edgeMap.get(key).faces.push(face);
+      }
+    }
+    const creases = [];
+    for (const edge of edgeMap.values()) {
+      if (edge.faces.length === 1) { creases.push({ a: edge.a, b: edge.b, boundary: true }); continue; }
+      const [f, g] = edge.faces;
+      const dot = f.normal.x * g.normal.x + f.normal.y * g.normal.y + f.normal.z * g.normal.z;
+      if (dot < .80) creases.push({ a: edge.a, b: edge.b, boundary: false });
+    }
+    // Bord subdivisé avec hauteurs : remplissage des pignons et fascia.
+    const boundary = [];
+    for (const e of edges) {
+      const len = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y);
+      const parts = Math.max(1, Math.ceil(len / 2));
+      for (let i = 0; i < parts; i++) {
+        const at = t => {
+          const p = { x: e.a.x + (e.b.x - e.a.x) * t, y: e.a.y + (e.b.y - e.a.y) * t };
+          return { x: p.x, y: p.y, h: heightAt(p) };
+        };
+        boundary.push({ a: at(i / parts), b: at((i + 1) / parts) });
+      }
+    }
+    const meshArea = faces.reduce((sum, f) => sum + f.area, 0);
+    return {
+      kind: plan.kind, outline, faces, creases, boundary, apex, axis,
+      across: plan.across, along: plan.along, coverage: plan.coverage,
+      areaRatio: meshArea / Math.max(1e-6, Math.abs(polygonSignedArea(outline)))
+    };
+  }
+
+
+  /*
+   * Géométrie globale simplifiée (retour terrain iPhone, 24 déc.) :
+   * suivre chaque polygone cadastral donne des toits illisibles en
+   * cartoon, même quand le maillage est mathématiquement valide.
+   * On simplifie donc l'empreinte, puis on la décompose en 1 à 3
+   * volumes rectangulaires alignés sur les murs dominants. Chaque
+   * volume reçoit UN toit propre (2 ou 4 pans), des murs verticaux
+   * cohérents et un encrage limité au faîtage, aux arêtiers, aux
+   * égouts et aux pignons. L'empreinte réelle reste celle des
+   * collisions : seule la lecture visuelle est simplifiée.
+   */
+  function simplifyFootprint(poly, tolerance) {
+    let pts = cleanPolygon(poly);
+    if (pts.length < 3) return pts;
+    const tol = tolerance == null ? 1.1 : tolerance;
+    // Fusion des sommets proches (décrochements cadastraux).
+    const merged = [];
+    for (const p of pts) {
+      const last = merged[merged.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= Math.max(.7, tol * .8)) merged.push(p);
+    }
+    if (merged.length > 1 && Math.hypot(merged[0].x - merged[merged.length - 1].x, merged[0].y - merged[merged.length - 1].y) < Math.max(.7, tol * .8)) merged.pop();
+    pts = merged.length >= 3 ? merged : pts;
+    // Suppression des points quasi-alignés et des micro-angles.
+    let changed = true, guard = 0;
+    while (changed && pts.length > 3 && guard++ < 8) {
+      changed = false;
+      const kept = [];
+      for (let i = 0; i < pts.length; i++) {
+        const prev = pts[(i + pts.length - 1) % pts.length], p = pts[i], next = pts[(i + 1) % pts.length];
+        const d = pointSegmentDistance(p, prev, next);
+        const legA = Math.hypot(p.x - prev.x, p.y - prev.y), legB = Math.hypot(next.x - p.x, next.y - p.y);
+        if (d < tol && Math.min(legA, legB) < 14) { changed = true; continue; }
+        kept.push(p);
+      }
+      if (kept.length >= 3) pts = kept; else break;
+    }
+    return pts;
+  }
+  // Orientation dominante : rectangle orienté minimal de l'empreinte
+  // simplifiée, testé sur les angles des murs significatifs.
+  function dominantFrame(pts) {
+    let best = null;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+      if (len < 2) continue;
+      const axis = { x: dx / len, y: dy / len }, perp = { x: -axis.y, y: axis.x };
+      let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+      for (const p of pts) {
+        const u = p.x * axis.x + p.y * axis.y, v = p.x * perp.x + p.y * perp.y;
+        uMin = Math.min(uMin, u); uMax = Math.max(uMax, u);
+        vMin = Math.min(vMin, v); vMax = Math.max(vMax, v);
+      }
+      const area = (uMax - uMin) * (vMax - vMin);
+      if (!best || area < best.area) best = { axis, perp, uMin, uMax, vMin, vMax, area };
+    }
+    return best;
+  }
+  // Aire de l'intersection polygone (coordonnées uv) ∩ rectangle,
+  // par découpage de Sutherland–Hodgman.
+  function clippedArea(uv, rect) {
+    let poly = uv;
+    const clips = [
+      { inside: p => p.u >= rect.u0, at: (a, b) => ({ u: rect.u0, v: a.v + (b.v - a.v) * (rect.u0 - a.u) / (b.u - a.u || 1e-9) }) },
+      { inside: p => p.u <= rect.u1, at: (a, b) => ({ u: rect.u1, v: a.v + (b.v - a.v) * (rect.u1 - a.u) / (b.u - a.u || 1e-9) }) },
+      { inside: p => p.v >= rect.v0, at: (a, b) => ({ u: a.u + (b.u - a.u) * (rect.v0 - a.v) / (b.v - a.v || 1e-9), v: rect.v0 }) },
+      { inside: p => p.v <= rect.v1, at: (a, b) => ({ u: a.u + (b.u - a.u) * (rect.v1 - a.v) / (b.v - a.v || 1e-9), v: rect.v1 }) }
+    ];
+    for (const clip of clips) {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length];
+        if (clip.inside(q)) {
+          if (!clip.inside(p)) out.push(clip.at(p, q));
+          out.push(q);
+        } else if (clip.inside(p)) out.push(clip.at(p, q));
+      }
+      poly = out;
+      if (!poly.length) return { area: 0, poly };
+    }
+    let area = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      area += p.u * q.v - q.u * p.v;
+    }
+    return { area: Math.abs(area / 2), poly };
+  }
+  /*
+   * Décomposition guillotine en au plus 3 rectangles : on coupe
+   * récursivement le rectangle englobant (dans le repère dominant)
+   * aux coordonnées des sommets simplifiés, en maximisant la surface
+   * d'empreinte couverte et en pénalisant la surface hors empreinte
+   * et le nombre de volumes. Un L donne 2 volumes, un T en donne 2
+   * ou 3, un rectangle en donne 1 : jamais de maillage détaillé.
+   */
+  function buildingVolumes(poly, shape, options) {
+    const opts = options || {};
+    const maxVolumes = Math.max(1, Math.min(3, opts.maxVolumes || 3));
+    const rawArea = Math.abs(polygonSignedArea(cleanPolygon(poly)));
+    let tolerance = opts.tolerance == null ? Math.min(1.1, Math.max(.35, Math.sqrt(rawArea) / 7)) : opts.tolerance;
+    let simplified = simplifyFootprint(poly, tolerance);
+    // Empreinte très complexe : tolérance croissante, coût borné et
+    // lecture globale plutôt que détail cadastral.
+    while (simplified.length > 16 && tolerance < 4) { tolerance *= 1.6; simplified = simplifyFootprint(poly, tolerance); }
+    if (simplified.length < 3) return { volumes: [], simplified, coverage: 0, axis: { x: 1, y: 0 } };
+    const frame = dominantFrame(simplified);
+    if (!frame) return { volumes: [], simplified, coverage: 0, axis: { x: 1, y: 0 } };
+    const { axis, perp } = frame;
+    const uv = simplified.map(p => ({ u: p.x * axis.x + p.y * axis.y, v: p.x * perp.x + p.y * perp.y }));
+    const footprintArea = Math.abs(polygonSignedArea(simplified)) || 1;
+    const root = { u0: frame.uMin, u1: frame.uMax, v0: frame.vMin, v1: frame.vMax };
+    const scoreRect = rect => {
+      const { area } = clippedArea(uv, rect);
+      const rectArea = Math.max(0, (rect.u1 - rect.u0) * (rect.v1 - rect.v0));
+      return { covered: area, outside: Math.max(0, rectArea - area), rectArea };
+    };
+    // Meilleure décomposition d'un rectangle en k volumes au plus.
+    const decompose = (rect, k) => {
+      const own = scoreRect(rect);
+      // Un rectangle quasi vide vaut 0 : il sera écarté, pas pénalisé,
+      // sinon la partition qui isole le vide d'un L ne gagne jamais.
+      let best = { rects: [rect], value: Math.max(0, own.covered * 1.4 - own.outside * 1.1) };
+      if (k <= 1 || own.covered < 6) return best;
+      const uCuts = [...new Set(uv.map(p => p.u))].filter(u => u > rect.u0 + 1.6 && u < rect.u1 - 1.6);
+      const vCuts = [...new Set(uv.map(p => p.v))].filter(v => v > rect.v0 + 1.6 && v < rect.v1 - 1.6);
+      const trySplit = (a, b) => {
+        for (let left = 1; left < k; left++) {
+          const first = decompose(a, left), second = decompose(b, k - left);
+          const value = first.value + second.value - footprintArea * .012; // pénalité par volume
+          if (value > best.value) best = { rects: [...first.rects, ...second.rects], value };
+        }
+      };
+      for (const u of uCuts) trySplit({ ...rect, u1: u }, { ...rect, u0: u });
+      for (const v of vCuts) trySplit({ ...rect, v1: v }, { ...rect, v0: v });
+      return best;
+    };
+    const { rects } = decompose(root, maxVolumes);
+    const volumes = [];
+    for (const rect of rects) {
+      // Resserrer le volume sur l'empreinte réelle qu'il contient :
+      // les appendices absorbés ne créent pas de mur dans le vide.
+      const { area, poly: clipped } = clippedArea(uv, rect);
+      if (!clipped.length || area < Math.max(2.2, footprintArea * .035)) continue;
+      const us = clipped.map(p => p.u), vs = clipped.map(p => p.v);
+      const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+      if (u1 - u0 < 1.05 || v1 - v0 < 1.05) continue;
+      const rectArea = (u1 - u0) * (v1 - v0);
+      if (area / rectArea < .42) continue; // volume trop vide : absorbé
+      const toWorld = (u, v) => ({ x: axis.x * u + perp.x * v, y: axis.y * u + perp.y * v });
+      const alongU = (u1 - u0) >= (v1 - v0);
+      const volAxis = alongU ? axis : perp;
+      const along = Math.max(u1 - u0, v1 - v0) / 2, across = Math.min(u1 - u0, v1 - v0) / 2;
+      const center = toWorld((u0 + u1) / 2, (v0 + v1) / 2);
+      const aspect = along / Math.max(.1, across);
+      let kind = shape || 'gabled';
+      if (kind !== 'flat' && kind !== 'skillion') kind = aspect >= 1.3 ? 'gabled' : kind === 'hipped' ? 'hipped' : aspect < 1.12 ? 'hipped' : 'gabled';
+      const ridgeHalf = kind === 'hipped' ? Math.max(0, along - across) : Math.max(0, along - .01);
+      volumes.push({
+        corners: [toWorld(u0, v0), toWorld(u1, v0), toWorld(u1, v1), toWorld(u0, v1)],
+        center, axis: volAxis, along, across, aspect, kind,
+        area: rectArea, coveredArea: area,
+        ridge: [
+          { x: center.x - volAxis.x * ridgeHalf, y: center.y - volAxis.y * ridgeHalf },
+          { x: center.x + volAxis.x * ridgeHalf, y: center.y + volAxis.y * ridgeHalf }
+        ]
+      });
+    }
+    volumes.sort((a, b) => b.area - a.area);
+    const kept = volumes.slice(0, maxVolumes);
+    const coverage = kept.reduce((sum, v) => sum + v.coveredArea, 0) / footprintArea;
+    return { volumes: kept, simplified, coverage, axis, footprintArea };
+  }
+
+  // Niveau de détail bâtiment selon la distance au joueur (mètres monde).
+  function buildingLOD(distance) {
+    if (distance < 300) return 2;
+    if (distance < 750) return 1;
+    return 0;
+  }
+
+
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);
