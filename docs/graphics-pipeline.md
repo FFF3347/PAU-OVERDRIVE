@@ -24,7 +24,7 @@ Cette passe ne prétend pas ajouter un éclairage HDRI physique, des matériaux 
 - Les textures sont réallouées uniquement lors d'un changement de résolution, puis mises à jour avec `texSubImage2D`.
 - Le post-traitement réutilise la résolution interne adaptative du jeu.
 - Aucun changement des fonctions de simulation, de collision, de progression, de commandes ou de sauvegarde.
-- À vérifier sur appareils réels : compatibilité WebGL2 mobile, consommation GPU, FPS et rendu des scènes nocturnes/pluvieuses.
+- Testé sur iPhone pour les parcours principaux du 24 décembre 2026 ; compatibilité WebGL2, consommation GPU, FPS et rendu nocturne/pluvieux restent à valider plus largement sur Android, tablette et navigateurs de bureau.
 
 
 ## Interface et interactions — correctifs du 23 décembre 2026
@@ -54,19 +54,19 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 - Les zones personnalisées conservent leur chargement à la demande et ne sont pas soumises à l'attente des couches propres au territoire Pau.
 
 
-## Manette Xbox — accès au menu — 23 décembre 2026
+## Manette — menu, boost et dérive
 
-- Le bouton Start d'une manette Xbox 360 (ou d'une manette exposée par le navigateur avec le mapping Gamepad standard) ouvre le menu pendant la conduite, comme la touche Échap.
+- Le bouton Start d'une manette Xbox 360 (ou d'une manette exposée par le navigateur avec le mapping Gamepad standard) ouvre le menu pendant la conduite, comme la touche Échap. Stick gauche : direction ; gâchettes : gaz/frein ; A : boost ; B ou RB : dérive.
 - La détection utilise l'API Gamepad du navigateur et un déclenchement sur front montant : maintenir Start n'ouvre pas le menu en boucle. Le bouton n'a pas d'action lorsqu'un menu est déjà affiché.
 - La lecture de la manette est effectuée dans la boucle de jeu ; aucune permission ni bibliothèque supplémentaire n'est requise. La prise en charge dépend du navigateur et du mapping qu'il expose.
 
 
-## Cache persistant et démarrage — 23 décembre 2026
+## Cache persistant et démarrage
 
-- Un Service Worker met en cache l'application (HTML, scripts et manifestes/données cartographiques locaux) pour accélérer les lancements suivants et permettre le repli hors ligne des ressources déjà installées.
+- Un Service Worker met en cache l'application (HTML, scripts et manifeste Pau) pour accélérer les lancements suivants et permettre le repli hors ligne des ressources déjà installées. Cache applicatif `overdrive-app-v17` au 24 décembre 2026, cache données `overdrive-data-v1`.
 - Les réponses GET des services Overpass et IGN/GeoPF sont conservées dans Cache Storage pendant 14 jours, avec une stratégie cache-first et revalidation après expiration ; les réponses en cache restent utilisables si le réseau est indisponible.
 - Le cache des données externes est plafonné à 80 entrées pour limiter l'occupation du stockage. Le cache applicatif est versionné et remplacé lors des mises à jour.
-- Les cartes territoriales déjà importées restent enregistrées dans IndexedDB (jusqu'à huit territoires récents). Le bouton « Vider le cache des données » des réglages efface les cartes IndexedDB et les réponses cartographiques externes, sans supprimer les fichiers de l'application.
+- IndexedDB, base historique `pau-overdrive-cache` en version 2, contient `maps` (huit territoires récents au maximum), `tiles` (tuiles streamées, 14 jours, 120 entrées, environ 40 Mo au total, 3 Mo par tuile) et `places` (favoris et récents, repli `localStorage`). Le bouton « Vider le cache des données » des réglages efface cartes et tuiles IndexedDB ainsi que les réponses cartographiques externes, sans supprimer les fichiers de l'application ni la progression.
 - Le premier lancement nécessite toujours une connexion pour installer le Service Worker et récupérer les données non encore présentes. La prise en charge du mode hors ligne dépend des ressources déjà mises en cache et de la politique de stockage du navigateur.
 
 
@@ -75,7 +75,7 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 - Panneaux et noms de rues : rue courante dans le HUD, panneaux aux intersections proches et étiquettes sur les grands axes et la minimap, avec anti-collision écran.
 - Sens de circulation local : le trafic roule du côté du pays du territoire et respecte les sens uniques OSM ; mention « conduite à gauche » dans le HUD le cas échéant.
 - Choix du lieu simplifié : accueil avec lieu actuel et trois entrées lisibles, résultat d'adresse = chargement puis démarrage directs, options avancées repliées, gros boutons tactiles.
-- Les tuiles streamées sont persistées dans IndexedDB et réutilisées au rechargement ; le cache applicatif du service worker est versionné (v11 au 24 décembre 2026).
+- Les tuiles streamées sont persistées dans IndexedDB et réutilisées au rechargement ; le cache applicatif du service worker est versionné (`overdrive-app-v17` au 24 décembre 2026, après les PR #98 à #103).
 
 ## Road visibility culling
 
@@ -89,10 +89,19 @@ Road segments are retained for rendering whenever their projected segment boundi
 - Façades : fenêtres en grille par étage réel avec appuis, volets des maisons, balcons des immeubles, rez-de-chaussée différencié (vitrines et auvent des commerces, porte d'entrée, garage), fenêtres éclairées le soir selon l'horloge locale du territoire.
 - Lumière : soleil approximatif calculé depuis l'heure locale et la latitude du territoire ; ombrage de chaque façade et pan de toit selon son orientation, ombres portées directionnelles au sol, occlusion ambiante au pied des murs, arêtes de toit soulignées. Cohérent avec le post-traitement WebGL2 optionnel, qui s'applique à l'image entière.
 - Performance mobile d'abord : trois niveaux de détail par distance (détails < 300 m, textures/fenêtres < 750 m, volume ombré au-delà), plafonds de fenêtres par façade, patterns en cache partagé borné, baisse automatique du niveau de détail quand l'échelle de rendu adaptative chute. Collisions, streaming, cache IndexedDB et sauvegardes inchangés ; hauteur visuelle plafonnée à 64 m pour les tours.
-- Limites : la simplification absorbe volontairement les petits appendices et décrochements cadastraux (lecture cartoon prioritaire sur l'exactitude) ; un bâtiment très complexe est résumé en 3 volumes maximum, les ailes secondaires de moins de ~3,5 % de la surface peuvent disparaître visuellement ; pas de `building:part` multi-volumes ni de vraie 3D/PBR (migration géométrique ultérieure) ; soleil approché sans date/saison précise. À valider sur iPhone : lisibilité des volumes et FPS en zone dense.
+- Limites : la simplification absorbe volontairement les petits appendices et décrochements cadastraux (lecture cartoon prioritaire sur l'exactitude) ; un bâtiment très complexe est résumé en 3 volumes maximum, les ailes secondaires de moins de ~3,5 % de la surface peuvent disparaître visuellement ; pas de `building:part` multi-volumes ni de vraie 3D/PBR (migration géométrique ultérieure) ; soleil approché sans date/saison précise. Lisibilité des volumes validée sur iPhone le 24 décembre 2026 après simplification globale ; FPS en zone très dense et autres appareils à continuer de surveiller.
 
 ### Style cartoon/manga et provenance des données
 
 - Direction artistique assumée : aplats de couleur saturée, ombrage cel en paliers nets (pas de dégradés photoréalistes), encrage marqué des arêtes de toit, façades et fenêtres, motifs procéduraux dessinés et répétitifs, ombres franches bleutées. Le réalisme visé est celui des formes, des données et de la lumière du lieu, dans l'esprit du projet open source OpenGeoWorld (urbangeoanalytics.com, MIT) dont on reprend l'approche — construire le quartier dans le navigateur depuis l'open data, soleil et ombres adaptés au lieu, géométrie économe en appels de dessin — sans copier ses assets ni ses photos de façades.
-- Transparence measured / mapped / estimated / generated, comme OpenGeoWorld : chaque bâtiment porte une provenance par attribut (`style.provenance`) distinguant hauteur mesurée, tags OSM cartographiés, étages estimés et toits/couleurs/matériaux générés par le jeu. Les détails générés (cheminées, panneaux, volets, balcons) sont assumés comme tels et pourront devenir désactivables par un réglage qualité.
-- Étape suivante évaluée, non intégrée dans ce lot : IGN BD TOPO pour la France (bâtiments et hauteurs mesurés, via la Géoplateforme) et RGE ALTI pour le terrain. Raisons du report : source France uniquement à fusionner avec le flux OSM mondial existant (déduplication empreintes, champs hauteur/usage, quotas et CORS des services WFS à valider en conditions réelles, attributions IGN à afficher), pour un gain surtout en précision de hauteur là où OSM est déjà dense. Pistes ultérieures dans le même esprit : hauteurs estimées type GHS-BUILT-H hors France, population/trafic selon densité GHS-POP.
+- Transparence measured / mapped / estimated / generated, comme OpenGeoWorld : chaque bâtiment porte une provenance par attribut (`style.provenance`) distinguant hauteur/étages/empreinte mesurés, type et matériaux cartographiés, étages estimés et toits/couleurs/détails générés par le jeu. Les détails générés (cheminées, panneaux, volets, balcons) sont assumés comme tels ; aucun réglage ne permet encore de les désactiver.
+- **IGN BD TOPO intégré pour la France (PR #102, fusionnée et testée sur iPhone)** : WFS Géoplateforme `data.geopf.fr`, couche `BDTOPO_V3:batiment`, GeoJSON sans clé, pagination par pages de 5 000, chargement initial borné à 40 000 bâtiments et tuile streamée à 12 000. Empreintes, hauteurs, étages, nature/usage et matériaux alimentent le même rendu cartoon et la même géométrie globale simplifiée ; routes, noms, parcs, eau et commerces restent OpenStreetMap, avec report du commerce/nom OSM sur l'empreinte IGN. Repli automatique OpenStreetMap si l'IGN échoue, est trop lent ou quasi vide. Licence Ouverte Etalab 2.0, attribution © IGN / © IGN BD TOPO affichée. À Pau, mesure du 24 décembre 2026 : 31 337 bâtiments IGN, environ 98 % avec hauteur, contre 14 hauteurs explicites sur 31 008 bâtiments OSM. Limites : altitudes de toit parfois absentes (Paris), codes matériaux interprétés par famille, coordonnées manuelles sans pays connu d'abord en OSM puis streaming IGN une fois le pays résolu.
+- Pistes ultérieures, non livrées : terrain/relief type RGE ALTI en France, hauteurs estimées type GHS-BUILT-H hors France, population/trafic selon densité GHS-POP, réglage pour désactiver les détails générés.
+
+
+## Conduite, dérive et boost — 24 décembre 2026
+
+- Vraie dérive arcade : vecteur vitesse distinct du cap, angle de glisse borné, contre-braquage stabilisateur, sortie progressive, traces de pneus au sol, fumée cartoon et crissement proportionnel à la glisse. La caméra vise partiellement la trajectoire pour garder la glisse lisible.
+- Dérive assistée tactile à deux pouces, activée par défaut et désactivable dans les réglages : direction au-delà de 78 % pendant 0,18 s à environ 50 km/h sur sec, 70 % et environ 43 km/h sous la pluie ; maintien dès 45 % dans le même sens, sortie au recentrage sous 30 % ou au contre-braquage franc. Le bouton DÉRIVE, espace au clavier et B/RB à la manette restent disponibles.
+- Boost autonome et lisible : flammes d'échappement, étincelles, lignes de vitesse, léger recul de caméra, son dédié, bouton tactile et jauge HUD illuminés. Sur mobile, double-appui de moins de 380 ms en haut du joystick gaz pour verrouiller le boost à deux pouces ; re-double-appui, jauge vide ou freinage pour couper. La jauge se recharge surtout en dérivant proprement.
+- Ces effets sont dessinés dans le Canvas 2,5D et partagent le post-traitement WebGL2 optionnel ; le HUD reste net. Parcours validé sur iPhone le 24 décembre 2026 (PR #103).
