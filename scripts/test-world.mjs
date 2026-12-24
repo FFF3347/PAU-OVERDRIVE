@@ -384,4 +384,55 @@ assert.ok(reverse.v >= -13.01 && reverse.v < -10, 'marche arrière bornée à -1
 const offroad = simulateDrive({ gas: true }, 3, { a: 0, vx: 20, vy: 0, boost: 0 }, { road: false });
 assert.ok(offroad.speed < 44 * .56 + 6, 'hors-route plus lent que sur route');
 
-console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving');
+// Terrain et relief réels : grille, interpolation, gradient, pose, sources
+const rampValues = [];
+for (let j = 0; j < 17; j++) for (let i = 0; i < 17; i++) rampValues.push(100 + i * 3.125); // +50 m vers l'est
+const ramp = World.makeTerrainGrid(0, 0, rampValues, { source: 'test', smooth: false });
+assert.equal(ramp.min, 100); assert.equal(ramp.max, 150); assert.equal(ramp.relief, 50);
+assert.ok(Math.abs(World.sampleTerrainGrid(ramp, 0, 500) - 100) < .01);
+assert.ok(Math.abs(World.sampleTerrainGrid(ramp, 1000, 500) - 150) < .01);
+assert.ok(Math.abs(World.sampleTerrainGrid(ramp, 500, 500) - 125) < .01, 'bilinéaire au centre');
+assert.ok(Math.abs(World.sampleTerrainGrid(ramp, -400, 500) - 100) < .01, 'clamp hors grille, pas de falaise');
+const rampGrad = World.terrainGradient(ramp, 500, 500);
+assert.ok(Math.abs(rampGrad.gx - .05) < .002 && Math.abs(rampGrad.gy) < .002, 'gradient 5 % vers l\'est');
+assert.ok(Math.abs(World.slopeAlong(rampGrad, 0) - .05) < .002, 'montée vers l\'est');
+assert.ok(Math.abs(World.slopeAlong(rampGrad, Math.PI) + .05) < .002, 'descente vers l\'ouest');
+assert.ok(Math.abs(World.slopeAlong(rampGrad, Math.PI / 2)) < .002, 'plat vers le sud');
+// Lissage : intérieur adouci, bords intacts pour les coutures entre tuiles
+const spike = new Array(289).fill(100); spike[8 * 17 + 8] = 190;
+const smoothed = World.smoothTerrainValues(spike, 17, 2, .55);
+assert.ok(smoothed[8 * 17 + 8] < 150 && smoothed[8 * 17 + 8] > 100, 'pic lissé cartoon');
+assert.equal(smoothed[0], 100); assert.equal(smoothed[16], 100);
+const withNoData = rampValues.slice(); withNoData[100] = -99999; withNoData[101] = NaN;
+const cleaned = World.makeTerrainGrid(0, 0, withNoData, {});
+assert.ok(cleaned && cleaned.values.every(Number.isFinite), 'no-data remplacé, grille valide');
+assert.equal(World.makeTerrainGrid(0, 0, [1, 2, 3], {}), null, 'grille incomplète rejetée');
+// Pose bâtiment sur pente : base en aval, sol médian
+const pose = World.buildingBaseElevation([210, 212, 215, 218]);
+assert.equal(pose.min, 210); assert.equal(pose.floor, 215);
+assert.ok(pose.base < 210 && pose.drop === 8, 'murs prolongés en aval');
+// Encodage Terrarium et tuiles slippy
+assert.equal(World.terrariumHeight(128, 0, 0), 0);
+assert.ok(Math.abs(World.terrariumHeight(128, 213, 128) - 213.5) < .01);
+const pauTile = World.slippyTile(43.295, -.37, 14);
+assert.deepEqual([pauTile.x, pauTile.y], [8175, 6001]);
+const sfTile = World.slippyTile(37.7749, -122.4194, 14);
+assert.deepEqual([sfTile.x, sfTile.y], [2620, 6332]);
+const px = World.mercatorPixel(43.295, -.37, 14);
+assert.equal(Math.floor(px.x / 256), 8175); assert.equal(Math.floor(px.y / 256), 6001);
+const ll = World.worldToLatLon({ lat: 43.33028, lon: -.32726, cos: .727 }, 1000, -1000);
+assert.ok(ll.lat > 43.33028 && ll.lon > -.32726, 'monde -> lat/lon cohérent');
+assert.ok(World.terrainTileCacheKey({ lat: 43.33028, lon: -.32726 }, 1, -2, 'ign').startsWith('terrain1:ign:'));
+// Conduite en pente : montée retient, descente lance, forte pente repart
+const flatRun = simulateDrive({ gas: true }, 1.2, { a: 0, vx: 12, vy: 0, boost: 0 }, { road: true, grade: 0 });
+const uphillRun = simulateDrive({ gas: true }, 1.2, { a: 0, vx: 12, vy: 0, boost: 0 }, { road: true, grade: .18 });
+const downhillRun = simulateDrive({ gas: true }, 1.2, { a: 0, vx: 12, vy: 0, boost: 0 }, { road: true, grade: -.18 });
+assert.ok(uphillRun.speed < flatRun.speed - 2, 'montée 18 % retient : ' + uphillRun.speed.toFixed(1) + ' vs ' + flatRun.speed.toFixed(1));
+assert.ok(downhillRun.speed > flatRun.speed + 1, 'descente 18 % lance : ' + downhillRun.speed.toFixed(1));
+const steepStop = simulateDrive({}, 1.2, { a: 0, vx: 0, vy: 0, boost: 0 }, { road: true, grade: .3 });
+assert.ok(steepStop.v < -1, 'à l\'arrêt en forte pente, elle repart en arrière');
+const steepCap = simulateDrive({ gas: true }, 3, { a: 0, vx: 43, vy: 0, boost: 0 }, { road: true, grade: -.3 });
+assert.ok(steepCap.speed > 46 && steepCap.speed < 56, 'plafond relevé en descente, borné : ' + steepCap.speed.toFixed(1));
+
+
+console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving, real terrain');
