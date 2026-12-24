@@ -313,7 +313,191 @@
     return remove;
   }
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries };
+  // ---- Bâtiments réalistes -------------------------------------------------
+  // Hash stable (FNV-1a) : le même bâtiment garde toujours le même style,
+  // entre parties, rechargements et tuiles streamées.
+  function stableHash(value) {
+    const text = String(value == null ? '' : value);
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return hash >>> 0;
+  }
+  function hash01(value) { return stableHash(value) / 4294967296; }
+  function pickStable(list, seed) { return list[stableHash(seed) % list.length]; }
+
+  const NAMED_COLORS = { white:'#f2efe8', black:'#2b2b2e', grey:'#8d9299', gray:'#8d9299', silver:'#c0c4c8', red:'#a8442f', brown:'#7a5238', orange:'#c97a3d', yellow:'#d9b84a', beige:'#d8c6a5', cream:'#efe3c8', pink:'#d9a0a8', blue:'#4a6b8a', green:'#5d7a52', slate:'#4c5866', terracotta:'#b06a48' };
+  function parseCssColor(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (!raw) return null;
+    if (NAMED_COLORS[raw]) return NAMED_COLORS[raw];
+    const hex = raw.replace(/^#/, '');
+    if (/^[0-9a-f]{6}$/.test(hex)) return '#' + hex;
+    if (/^[0-9a-f]{3}$/.test(hex)) return '#' + hex.split('').map(c => c + c).join('');
+    return null;
+  }
+  function shadeHex(hex, factor) {
+    const color = parseCssColor(hex) || '#999999';
+    const n = parseInt(color.slice(1), 16);
+    const channel = shift => Math.max(0, Math.min(255, Math.round(((n >> shift) & 255) * factor)));
+    return '#' + [channel(16), channel(8), channel(0)].map(v => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  function normalizeMaterial(value, fallback) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (/brick/.test(raw)) return 'brick';
+    if (/stone|limestone|granite|marble/.test(raw)) return 'stone';
+    if (/glass|mirror/.test(raw)) return 'glass';
+    if (/metal|steel|aluminium|aluminum|zinc|copper/.test(raw)) return 'metal';
+    if (/tile|terracotta|ceramic|clay/.test(raw)) return 'tiles';
+    if (/slate/.test(raw)) return 'slate';
+    if (/concrete|cement/.test(raw)) return 'concrete';
+    if (/wood|timber/.test(raw)) return 'wood';
+    if (/grass|green|vegetat/.test(raw)) return 'vegetal';
+    if (/gravel|asphalt|bitumen|felt|tar/.test(raw)) return 'gravel';
+    if (/plaster|render|stucco/.test(raw)) return 'plaster';
+    return fallback;
+  }
+  function normalizeRoofShape(value, fallback) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (/flat/.test(raw)) return 'flat';
+    if (/hipped|half-hipped|pyramidal/.test(raw)) return 'hipped';
+    if (/gabled|gambrel|mansard|saltbox|round|onion|dome/.test(raw)) return 'gabled';
+    if (/skillion|shed|lean/.test(raw)) return 'skillion';
+    return fallback;
+  }
+
+  /*
+   * Style d'un bâtiment depuis ses tags OSM, avec replis déterministes.
+   * seedKey identifie l'empreinte (coordonnées arrondies) : stable partout.
+   */
+  function buildingStyle(tags, seedKey) {
+    const t = tags || {};
+    const seed = String(seedKey || t['addr:street'] || t.name || 'building');
+    const type = String(t.building || 'yes').trim().toLowerCase();
+    const levels = Math.max(0, Math.min(24, Math.round(Number(t['building:levels']) || 0) || 0)); // 0 = inconnu, déduit de la hauteur
+    const roofLevels = Math.max(0, Math.min(4, Math.round(Number(t['roof:levels']) || 0) || 0));
+    const houseLike = /^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|residential)$/.test(type);
+    const apartmentLike = /^(apartments|dormitory|hotel|residential)$/.test(type) || levels >= 4;
+    const commercial = /^(commercial|retail|supermarket|office|industrial|warehouse|hangar|manufacture)$/.test(type) || !!(t.shop || t.amenity);
+    const church = /^(church|cathedral|chapel|mosque|temple|synagogue)$/.test(type);
+    const small = /^(garage|garages|shed|hut|roof|carport|barn|stable)$/.test(type);
+
+    let roofShape = houseLike || church ? 'gabled' : small ? 'skillion' : apartmentLike && levels <= 6 ? pickStable(['flat', 'hipped', 'gabled'], seed + ':roof') : 'flat';
+    roofShape = normalizeRoofShape(t['roof:shape'], roofShape);
+    const roofMaterial = normalizeMaterial(t['roof:material'], church ? 'slate' : roofShape === 'flat' ? pickStable(['gravel', 'gravel', 'vegetal', 'metal'], seed + ':roofmat') : pickStable(['tiles', 'tiles', 'slate', 'metal'], seed + ':roofmat'));
+    const facadeMaterial = normalizeMaterial(t['building:material'], commercial && levels >= 5 ? 'glass' : pickStable(['plaster', 'plaster', 'brick', 'stone', 'concrete'], seed + ':facade'));
+    const facadePalettes = {
+      plaster: ['#d9c8a9', '#cbb693', '#e3d7bd', '#c9b8a3', '#d6c2b2', '#bfb49b'],
+      brick: ['#a05a44', '#8f4f3c', '#b06a4e', '#96543f'],
+      stone: ['#b8ab90', '#a99c80', '#c2b498'],
+      concrete: ['#a8aba6', '#979b96', '#b5b8b2'],
+      glass: ['#6f96a8', '#5d8498', '#7fa5b5'],
+      wood: ['#9a7350', '#86603f', '#a9835c'],
+      metal: ['#8d979e', '#7c878f']
+    };
+    const roofPalettes = {
+      tiles: ['#a65a40', '#96503a', '#b26a4a', '#8f4a34'],
+      slate: ['#4c5866', '#424e5c', '#57636f'],
+      metal: ['#7e8a90', '#6d7a80', '#93a0a4'],
+      gravel: ['#8b8b84', '#7d7f78', '#97958b'],
+      vegetal: ['#5d7a4e', '#4f6d43'],
+      wood: ['#7a5c40', '#6b4f36'],
+      concrete: ['#8f918c', '#82847f']
+    };
+    return {
+      type, seed: stableHash(seed), levels, roofLevels, houseLike, apartmentLike, commercial, church, small,
+      roofShape, roofMaterial, facadeMaterial,
+      facadeColor: parseCssColor(t['building:colour'] || t['building:color']) || pickStable(facadePalettes[facadeMaterial] || facadePalettes.plaster, seed + ':facadecolor'),
+      roofColor: parseCssColor(t['roof:colour'] || t['roof:color']) || pickStable(roofPalettes[roofMaterial] || roofPalettes.tiles, seed + ':roofcolor'),
+      roofHeight: Math.max(0, Math.min(12, Number(t['roof:height']) || 0)),
+      groundUse: t.shop ? 'shop' : t.amenity ? 'amenity' : commercial ? 'commercial' : houseLike ? 'house' : 'residential',
+      litRatio: .35 + hash01(seed + ':lit') * .4
+    };
+  }
+
+  /*
+   * Soleil approximatif depuis l'heure locale et la latitude.
+   * Coordonnées monde : x vers l'est, y vers le sud. Le vecteur pointe
+   * vers le soleil ; elevation < 0 la nuit.
+   */
+  function sunVector(hour, latitude) {
+    const h = ((Number(hour) || 0) % 24 + 24) % 24;
+    const lat = Math.max(-70, Math.min(70, Number(latitude) || 43));
+    const dayAngle = (h - 6) / 12 * Math.PI; // 6h lever, 18h coucher (approx.)
+    const maxElevation = Math.max(.18, (72 - Math.abs(lat - 12)) * Math.PI / 180);
+    const elevation = Math.sin(dayAngle) * maxElevation;
+    const hemisphere = lat < 0 ? -1 : 1;
+    const azimuth = Math.PI + (h - 12) / 12 * Math.PI * hemisphere; // midi au sud (nord)
+    const cosEl = Math.cos(Math.max(-.2, Math.min(1.2, elevation)));
+    return {
+      x: Math.sin(azimuth) * cosEl,
+      y: -Math.cos(azimuth) * cosEl,
+      z: Math.sin(elevation),
+      elevation,
+      isDay: elevation > .02,
+      dusk: Math.abs(elevation) <= .16
+    };
+  }
+  // Facteur d'éclairage d'une face de normale horizontale (nx, ny).
+  function faceShade(nx, ny, sun) {
+    if (!sun || !sun.isDay) return .72;
+    const len = Math.hypot(nx, ny) || 1;
+    const dot = (nx / len) * sun.x + (ny / len) * sun.y;
+    return Math.max(.58, Math.min(1.16, .86 + dot * .34 * Math.min(1, sun.z * 2.2)));
+  }
+
+  /*
+   * Plan de toiture : faîtage le long du grand axe de l'empreinte.
+   * Rectangles et polygones simples ; repli plat si l'empreinte est
+   * trop petite ou trop irrégulière. Coordonnées monde {x, y}.
+   */
+  function roofPlan(poly, shape) {
+    if (!Array.isArray(poly) || poly.length < 3 || shape === 'flat') return { kind: 'flat', ridge: null };
+    let cx = 0, cy = 0;
+    for (const p of poly) { cx += p.x; cy += p.y; }
+    cx /= poly.length; cy /= poly.length;
+    let sxx = 0, syy = 0, sxy = 0, maxR = 0;
+    for (const p of poly) {
+      const dx = p.x - cx, dy = p.y - cy;
+      sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
+      maxR = Math.max(maxR, Math.hypot(dx, dy));
+    }
+    if (maxR < 3.2) return { kind: 'flat', ridge: null };
+    const theta = .5 * Math.atan2(2 * sxy, sxx - syy);
+    const axis = { x: Math.cos(theta), y: Math.sin(theta) };
+    let along = 0, across = 0;
+    for (const p of poly) {
+      const dx = p.x - cx, dy = p.y - cy;
+      along = Math.max(along, Math.abs(dx * axis.x + dy * axis.y));
+      across = Math.max(across, Math.abs(-dx * axis.y + dy * axis.x));
+    }
+    if (across < 2.2) return { kind: 'flat', ridge: null };
+    const ridgeHalf = shape === 'hipped' ? Math.max(0, along - across * .85) : Math.max(along * .82, along - 1.2);
+    return {
+      kind: shape,
+      center: { x: cx, y: cy },
+      axis,
+      across,
+      along,
+      ridge: [
+        { x: cx - axis.x * ridgeHalf, y: cy - axis.y * ridgeHalf },
+        { x: cx + axis.x * ridgeHalf, y: cy + axis.y * ridgeHalf }
+      ]
+    };
+  }
+
+  // Niveau de détail bâtiment selon la distance au joueur (mètres monde).
+  function buildingLOD(distance) {
+    if (distance < 300) return 2;
+    if (distance < 750) return 1;
+    return 0;
+  }
+
+
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, buildingLOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);

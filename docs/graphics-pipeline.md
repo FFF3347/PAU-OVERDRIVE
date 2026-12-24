@@ -75,8 +75,18 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 - Panneaux et noms de rues : rue courante dans le HUD, panneaux aux intersections proches et étiquettes sur les grands axes et la minimap, avec anti-collision écran.
 - Sens de circulation local : le trafic roule du côté du pays du territoire et respecte les sens uniques OSM ; mention « conduite à gauche » dans le HUD le cas échéant.
 - Choix du lieu simplifié : accueil avec lieu actuel et trois entrées lisibles, résultat d'adresse = chargement puis démarrage directs, options avancées repliées, gros boutons tactiles.
-- Les tuiles streamées sont persistées dans IndexedDB et réutilisées au rechargement ; le cache applicatif du service worker est versionné (v10 au 24 décembre 2026).
+- Les tuiles streamées sont persistées dans IndexedDB et réutilisées au rechargement ; le cache applicatif du service worker est versionné (v11 au 24 décembre 2026).
 
 ## Road visibility culling
 
 Road segments are retained for rendering whenever their projected segment bounding box intersects the viewport (with a safety margin that includes road width). Visibility is tested against both projected endpoints, avoiding false culling when a long segment crosses the screen while both endpoints and its midpoint lie outside it.
+
+
+## Bâtiments réalistes — 24 décembre 2026
+
+- Le style de chaque bâtiment vient de ses tags OpenStreetMap quand ils existent : type, `building:colour/material`, `roof:shape/colour/material/height/levels`, `building:levels`, commerce ou équipement au rez-de-chaussée. À défaut, des replis déterministes par hash stable de l'empreinte choisissent couleurs, matériaux et forme de toit selon le type : le même bâtiment garde le même aspect entre parties, rechargements et tuiles streamées, y compris pour les cartes déjà en cache sans tags exploitables.
+- Toitures en vraie géométrie 2,5D : pente, croupe et appentis avec faîtage le long du grand axe, débord et gouttière ; toit plat avec acrotère. Textures procédurales dessinées en canvas et partagées via un cache borné (tuiles, ardoise, zinc/tôle, gravier, végétal, brique, pierre, crépi, béton, verre, bois), aucun asset externe. Détails proches déterministes : cheminées, fenêtres de toit, panneaux solaires orientés côté soleil, blocs techniques.
+- Façades : fenêtres en grille par étage réel avec appuis, volets des maisons, balcons des immeubles, rez-de-chaussée différencié (vitrines et auvent des commerces, porte d'entrée, garage), fenêtres éclairées le soir selon l'horloge locale du territoire.
+- Lumière : soleil approximatif calculé depuis l'heure locale et la latitude du territoire ; ombrage de chaque façade et pan de toit selon son orientation, ombres portées directionnelles au sol, occlusion ambiante au pied des murs, arêtes de toit soulignées. Cohérent avec le post-traitement WebGL2 optionnel, qui s'applique à l'image entière.
+- Performance mobile d'abord : trois niveaux de détail par distance (détails < 300 m, textures/fenêtres < 750 m, volume ombré au-delà), plafonds de fenêtres par façade, patterns en cache partagé borné, baisse automatique du niveau de détail quand l'échelle de rendu adaptative chute. Collisions, streaming, cache IndexedDB et sauvegardes inchangés ; hauteur visuelle plafonnée à 64 m pour les tours.
+- Limites : empreintes très irrégulières ou minuscules repliées en toit plat propre ; pas de `building:part` multi-volumes ni de vraie 3D/PBR (migration géométrique ultérieure) ; soleil approché sans date/saison précise. À valider sur iPhone : FPS en zone dense et lisibilité des détails.

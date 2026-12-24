@@ -112,4 +112,41 @@ const pruneBytes = World.pruneTileEntries([
 ], { now, maxBytes: 40 });
 assert.deepEqual(pruneBytes, ['b']);
 
-console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache');
+
+// Bâtiments réalistes : hash stable, style depuis tags, soleil, toiture, LOD
+assert.equal(World.stableHash('10,20;30,40'), World.stableHash('10,20;30,40'));
+assert.notEqual(World.stableHash('a'), World.stableHash('b'));
+assert.ok(World.hash01('x') >= 0 && World.hash01('x') < 1);
+const house = World.buildingStyle({ building: 'house', 'building:levels': '2', 'roof:shape': 'gabled', 'roof:material': 'tiles', 'building:colour': '#e8dcc0' }, 'key1');
+assert.equal(house.roofShape, 'gabled');
+assert.equal(house.roofMaterial, 'tiles');
+assert.equal(house.facadeColor, '#e8dcc0');
+assert.equal(house.levels, 2);
+assert.equal(house.groundUse, 'house');
+assert.deepEqual(World.buildingStyle({ building: 'house' }, 'same'), World.buildingStyle({ building: 'house' }, 'same'));
+const shop = World.buildingStyle({ building: 'retail', shop: 'bakery' }, 'key2');
+assert.equal(shop.groundUse, 'shop');
+assert.equal(shop.roofShape, 'flat');
+const tower = World.buildingStyle({ building: 'office', 'building:levels': '18', 'building:material': 'glass' }, 'key3');
+assert.equal(tower.facadeMaterial, 'glass');
+assert.equal(World.parseCssColor('red'), '#a8442f');
+assert.equal(World.parseCssColor('#abc'), '#aabbcc');
+assert.equal(World.parseCssColor('not-a-color'), null);
+assert.equal(World.shadeHex('#808080', .5), '#404040');
+const noon = World.sunVector(12, 43), midnight = World.sunVector(0, 43), morning = World.sunVector(8, 43);
+assert.ok(noon.isDay && noon.z > morning.z && morning.z > 0);
+assert.ok(!midnight.isDay);
+assert.ok(World.faceShade(0, 1, noon) > World.faceShade(0, -1, noon)); // façade sud plus claire à midi (nord)
+const rect = [{ x: 0, y: 0 }, { x: 16, y: 0 }, { x: 16, y: 10 }, { x: 0, y: 10 }];
+const gable = World.roofPlan(rect, 'gabled');
+assert.equal(gable.kind, 'gabled');
+assert.ok(Math.abs(gable.ridge[0].y - 5) < .01 && gable.ridge[1].x > gable.ridge[0].x);
+const hip = World.roofPlan(rect, 'hipped');
+assert.ok(hip.ridge[1].x - hip.ridge[0].x < gable.ridge[1].x - gable.ridge[0].x);
+assert.equal(World.roofPlan(rect, 'flat').kind, 'flat');
+assert.equal(World.roofPlan([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 3 }, { x: 0, y: 3 }], 'gabled').kind, 'flat');
+assert.equal(World.buildingLOD(100), 2);
+assert.equal(World.buildingLOD(500), 1);
+assert.equal(World.buildingLOD(2000), 0);
+
+console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings');
