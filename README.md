@@ -87,6 +87,7 @@ La prise en charge exacte dépend du mapping Gamepad exposé par le navigateur.
 - Bâtiments cartoon/manga : style déduit des données disponibles — type, couleurs et matériaux de façade/toit, forme de toit, étages, commerce au rez-de-chaussée — avec replis déterministes par empreinte quand les données manquent. Toitures en pente 2 ou 4 pans par défaut pour l'habitat français, sauf preuve contraire (tour, hangar, grand commerce/industriel, très grande empreinte, toit plat explicite). Géométrie globale simplifiée : empreinte nettoyée puis décomposée en 1 à 3 volumes rectangulaires alignés sur les murs dominants, chacun avec un toit propre et lisible ; les collisions gardent l'empreinte réelle. Textures procédurales dessinées, fenêtres par étage éclairées le soir, volets, balcons, vitrines, cheminées, fenêtres de toit et panneaux solaires selon le niveau de détail. Soleil approximatif selon l'heure locale et la latitude, ombrage cel par orientation, ombres portées franches.
 - Bâtiments mesurés IGN en France : pour Pau et tout territoire français choisi par adresse, empreintes, hauteurs, étages, nature/usage et matériaux proviennent de la BD TOPO IGN quand elle répond ; routes, noms de rues, parcs, eau et commerces restent OpenStreetMap, avec report du commerce ou du nom OSM sur l'empreinte IGN correspondante. Hors France, OpenStreetMap seul. Si l'IGN est indisponible, trop lent ou quasi vide, repli automatique et transparent sur les bâtiments OSM. Le streaming français demande aussi ses bâtiments à l'IGN, tuile par tuile, avec repli OSM par tuile.
 - Terrain et relief réels : grille d'élévation 17 × 17 par tuile de 1 km (pas de 62,5 m), lissée en lecture cartoon, chargée en arrière-plan autour du joueur sans bloquer le démarrage. France : IGN RGE ALTI via l'API altimétrique Géoplateforme ; monde et repli France : tuiles Terrarium zoom 14 décodées dans le navigateur. Sol en paliers de couleur avec courbes de niveau encrées, routes subdivisées qui épousent crêtes et creux, bâtiments posés sur pente (base prolongée en aval, sol de référence médian), eau à surface plane en fond de vallée, ponts OSM en tablier au-dessus du creux avec piles, arbres et décor au sol réel. Franchissements dénivelés conscients du niveau (tags OSM `bridge`/`tunnel`/`covered`/`layer`) : on passe sous un pont d'autoroute sans accrochage au tablier, on roule sur le pont sans tomber sur la route du dessous (parapets), on entre en tunnel par le portail et on en ressort, voiture toujours visible sous le tablier ou le toit du tunnel grâce à une découpe du dessin autour d'elle ; aucun virage fantôme du trafic ou des poursuites à un croisement dénivelé, indication pont/tunnel dans le HUD et sur la minimap. La pente influence la conduite : gravité bornée en montée/descente, plafond relevé en descente, repart en arrière à l'arrêt en forte pente, léger décollement sur dos-d'âne, trafic ralenti en montée. Réglage **Réglages → Relief réel** : accentué (×1,35, par défaut), réel (×1) ou plat. Altitude et pente affichées dans le HUD. Échec ou hors ligne : sol plat propre, partie inchangée.
+- Vie des rues : piétons cartoon et trafic proportionnés à la densité mesurée du lieu. La densité est un proxy calculé dans un rayon de 300 m depuis les données déjà streamées — empreintes et étages des bâtiments (IGN en France, OSM ailleurs), POI commerces/écoles/transports, landuse, classes de route — pas un recensement. Heure locale du lieu, week-end et pluie modulent l'activité : matin et soir animés, nuit calme sauf centre, trottoirs vidés sous la pluie. Les piétons marchent sur les trottoirs, traversent aux passages piétons tagués OSM ou aux intersections après avoir attendu que la voie soit libre, flânent, marchent en petits groupes, sursautent et esquivent quand le joueur arrive vite ; un contact à basse vitesse donne une chute cartoon et un malus de 5 €, jamais de gore. Le trafic suit la classe de route, la limite `maxspeed` taguée et la densité : centre dense lent et nombreux, rural rare, autoroute fluide, congestion douce et freinage courtois devant un piéton en traversée. Réglage **Réglages → Vie des rues** : Calme, Normale (défaut), Animée ou Désactivée, avec plafonds stricts et réduction automatique si la cadence chute. Libellé de densité affiché dans le HUD.
 - Conduite arcade : vraie dérive à vecteur vitesse distinct du cap, dérive assistée tactile à deux pouces, boost autonome et verrouillable au double-appui, jauge rechargée par la dérive propre, physique pure testée en simulation (`driveStep` dans `js/world.js`).
 - Shell Electron Windows portable avec serveur HTTP local limité à loopback et configuration de fenêtre sécurisée.
 - Validation statique JavaScript, manifestes territoriaux et configuration desktop par `scripts/validate-game.mjs` ; helpers monde, bâtiments, IGN et conduite par `scripts/test-world.mjs`.
@@ -101,6 +102,8 @@ La prise en charge exacte dépend du mapping Gamepad exposé par le navigateur.
 | [#101](https://github.com/FFF3347/PAU-OVERDRIVE/pull/101) | Bâtiments cartoon/manga, toits en pente par défaut en France, géométrie globale simplifiée en 1 à 3 volumes |
 | [#102](https://github.com/FFF3347/PAU-OVERDRIVE/pull/102) | Bâtiments mesurés IGN BD TOPO en France, fusion avec OpenStreetMap et repli automatique |
 | [#103](https://github.com/FFF3347/PAU-OVERDRIVE/pull/103) | Boost lisible et autonome, vraie dérive, dérive assistée tactile à deux pouces, boost verrouillé au double-appui |
+| [#104](https://github.com/FFF3347/PAU-OVERDRIVE/pull/104) | Documentation alignée sur les PR #98 à #103 |
+| [#105](https://github.com/FFF3347/PAU-OVERDRIVE/pull/105) | Terrain et relief réels (IGN RGE ALTI, Terrarium), franchissements dénivelés ponts/tunnels conscients du niveau |
 
 Le prototype géographique dépend encore de services publics et ouverts. Ils ne constituent pas une infrastructure garantie ni une API commerciale gratuite et illimitée. La version desktop actuelle reste connectée pour les fonctions cartographiques dynamiques.
 
@@ -122,6 +125,20 @@ Mesures du 24 décembre 2026, appels réels depuis un Origin GitHub Pages (CORS 
 - Col du Tourmalet : 2 089 à 2 875 m, relief 786 m sur 1 km, pentes de grille au-delà de 100 % (gravité de conduite bornée).
 - San Francisco, tuile Terrarium zoom 14 : environ 91 Ko, altitudes 6 à 75 m sur la tuile d'environ 1,9 km.
 - Open-Meteo Elevation a été écarté pour le relief : altitudes entières, 100 points par requête et quota quotidien, alors qu'il reste utilisé pour météo et fuseau. Quotas IGN documentés : altimétrie 5 requêtes/s/IP et 5 000 points par requête, largement au-dessus du streaming tuile par tuile du jeu ; aucun quota/SLA documenté côté bucket Terrarium AWS Open Data.
+
+## Vie des rues : chiffres de référence
+
+Mesures du 24 décembre 2026, rayon de 300 m, données OpenStreetMap réelles via Overpass, cibles à 18 h en réglage Normale :
+
+| Lieu | Couverture bâtie | Plancher/sol | POI pondérés/km² | Densité piétons | Densité trafic | Cibles 18 h (piétons/véhicules) |
+|---|---:|---:|---:|---:|---:|---:|
+| Pau centre | 0,39 | 0,90 | 4 033 | 0,77 | 0,66 | 51 / 19 |
+| Paris centre (Châtelet) | 0,22 | 1,12 | 3 321 | 0,79 | 0,71 | 53 / 20 |
+| Billère pavillonnaire | 0,21 | 0,41 | 269 | 0,35 | 0,42 | 21 / 13 |
+| Lons, zone industrielle | 0,26 | 0,52 | 191 | 0,13 | 0,75 | 8 / 21 |
+| Artiguelouve rural | 0,00 | 0,00 | 0 | 0,04 | 0,14 | 4 / 7 |
+
+À 3 h, les mêmes lieux tombent à environ 12–13 piétons en centre, 4 en pavillonnaire, 1 en rural. GHS-POP (JRC, CC BY 4.0, grille 100 m) a été évalué par appels réels : le COG sur AWS Open Data répond avec CORS `*` et requêtes Range, sans clé, mais son usage navigateur exige un parseur TIFF/COG et la projection Mollweide pour le 100 m, pour environ 0,1 à 1,2 Mo par lieu ; piste future, le proxy mesuré ci-dessus est la V1 livrée et documentée comme tel.
 
 ## Pipeline graphique et performances
 
@@ -149,7 +166,7 @@ Le bandeau de mission est placé dans le flux normal de l'interface, pas en supe
 
 ## Cache local et mode hors ligne
 
-Sur HTTPS (GitHub Pages) ou localhost, un service worker conserve les fichiers de l'application — cache applicatif `overdrive-app-v19` au 24 décembre 2026 — et met en cache les réponses GET Overpass/IGN/Terrarium pendant 14 jours, dans la limite de 80 réponses. IndexedDB, base historique `pau-overdrive-cache` en version 3, conserve quatre magasins :
+Sur HTTPS (GitHub Pages) ou localhost, un service worker conserve les fichiers de l'application — cache applicatif `overdrive-app-v20` au 24 décembre 2026 — et met en cache les réponses GET Overpass/IGN/Terrarium pendant 14 jours, dans la limite de 80 réponses. IndexedDB, base historique `pau-overdrive-cache` en version 3, conserve quatre magasins :
 
 - `maps` : territoires importés, huit récents au maximum ;
 - `tiles` : tuiles streamées, 14 jours, 120 tuiles, environ 40 Mo au total et 3 Mo par tuile au maximum ;
@@ -197,7 +214,7 @@ Aucun fichier `LICENSE` racine ne précise encore la licence du code du jeu ; le
 ## Architecture et documentation
 
 - `index.html` : interface web et point d'entrée.
-- `js/world.js` : helpers purs testables — noms de rues, sens de circulation, tuiles, lieux, style et volumes des bâtiments, conversion IGN, terrain/relief, conduite et dérive — chargés avant le moteur.
+- `js/world.js` : helpers purs testables — noms de rues, sens de circulation, tuiles, lieux, style et volumes des bâtiments, conversion IGN, terrain/relief, conduite et dérive, densité de vie des rues — chargés avant le moteur.
 - `js/main.js` : moteur principal Canvas 2D, menus, chargement cartographique, streaming, HUD et contrôles.
 - `adventure.js` : mode Aventure Dino.
 - `electron/main.cjs` : shell desktop Electron.

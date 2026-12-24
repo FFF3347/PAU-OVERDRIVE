@@ -1564,7 +1564,197 @@
     };
   }
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, LEVEL_HEIGHT, structureFromTags, edgeLevel, isStructureEdge, edgeSurfaceLevel, pickRoad, levelConnectorAllowed, junctionLevel, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep };
+
+  // ---- Vie des rues : densité, activité, plafonds ----------------------
+  // Proxy mesuré depuis les données déjà streamées (bâtiments IGN/OSM,
+  // POI, landuse, classes de route) : ce n'est pas un recensement.
+  // GHS-POP (JRC, CC BY 4.0) est lisible en navigateur par requêtes
+  // Range sur le COG AWS (CORS * vérifié), mais exige un parseur
+  // TIFF/COG et la projection Mollweide pour le 100 m : piste future,
+  // pas forcée dans cette V1.
+  const clamp01 = v => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+  // Échelle logarithmique douce : 0 -> 0, `full` -> 1, bornée.
+  function logScale(value, full) {
+    const v = Math.max(0, Number(value) || 0);
+    if (!v || !(full > 0)) return 0;
+    return clamp01(Math.log1p(v) / Math.log1p(full));
+  }
+
+  // Poids d'attraction piétonne d'un POI OSM (0 = ignoré).
+  function poiWeight(tags) {
+    const t = tags || {};
+    if (t.railway === 'station' || t.public_transport === 'station' ||
+        t.amenity === 'bus_station' || t.amenity === 'ferry_terminal') return 6;
+    if (t.shop) return t.shop === 'supermarket' || t.shop === 'mall' ? 4 : 2.4;
+    if (/^(cafe|restaurant|bar|pub|fast_food|bakery|marketplace)$/.test(t.amenity || '')) return 3;
+    if (/^(school|university|college|kindergarten|hospital|clinic|library|theatre|cinema|place_of_worship|townhall|post_office|bank|pharmacy)$/.test(t.amenity || '')) return 2.6;
+    if (t.tourism) return 2.2;
+    if (t.leisure && t.leisure !== 'park' && t.leisure !== 'garden') return 1.8;
+    if (t.public_transport || t.highway === 'bus_stop' || t.railway === 'tram_stop' || t.railway === 'halt') return 1.6;
+    if (t.amenity) return 1.2;
+    if (t.office) return 1.4;
+    return 0;
+  }
+
+  function poiKind(tags) {
+    const t = tags || {};
+    if (t.shop) return 'shop';
+    if (/^(cafe|restaurant|bar|pub|fast_food|bakery|marketplace)$/.test(t.amenity || '')) return 'food';
+    if (/^(school|university|college|kindergarten)$/.test(t.amenity || '')) return 'school';
+    if (t.public_transport || t.highway === 'bus_stop' || t.railway) return 'transit';
+    if (t.tourism) return 'tourism';
+    if (t.leisure) return 'leisure';
+    if (t.office) return 'office';
+    return 'amenity';
+  }
+
+  /*
+   * Score de densité d'un quartier depuis des statistiques mesurées
+   * dans un rayon (areaM2 = surface du disque échantillonné) :
+   *   buildingArea  empreintes au sol (m2)
+   *   floorArea     somme empreinte x étages (m2 de plancher)
+   *   poiScore      somme des poiWeight
+   *   roadLength    longueur de routes (m), roadClassScore pondéré classe
+   *   parkArea, residentialArea, commercialArea, industrialArea (m2)
+   * Retourne {ped, traffic, label} dans [0,1]. Piétons et trafic sont
+   * séparés : une zone industrielle roule sans marcher, un parc marche
+   * sans rouler, un centre-ville fait les deux.
+   */
+  function densityScore(stats) {
+    const s = stats || {};
+    const area = Math.max(1000, Number(s.areaM2) || 0);
+    const km2 = area / 1e6;
+    const coverage = clamp01((Number(s.buildingArea) || 0) / area);
+    const far = Math.max(0, (Number(s.floorArea) || 0) / area); // plancher/sol
+    const poiPerKm2 = Math.max(0, (Number(s.poiScore) || 0) / km2);
+    const roadPerKm2 = Math.max(0, (Number(s.roadLength) || 0) / km2);
+    const classScore = clamp01(Number(s.roadClassScore) || 0);
+    const park = clamp01((Number(s.parkArea) || 0) / area);
+    const residential = clamp01((Number(s.residentialArea) || 0) / area);
+    const commercial = clamp01((Number(s.commercialArea) || 0) / area);
+    const industrial = clamp01((Number(s.industrialArea) || 0) / area);
+    // Échelles racine : les POI des centres (plusieurs milliers/km2)
+    // ne doivent pas écraser la différence avec un pavillonnaire.
+    const farScore = Math.pow(clamp01(far / 1.6), .75);
+    const poiScore = clamp01(Math.sqrt(poiPerKm2 / 3000));
+    let ped = .36 * farScore + .34 * poiScore +
+      .14 * clamp01(coverage / .4) + .05 * logScale(roadPerKm2, 30000) +
+      .13 * commercial + .05 * residential + .12 * clamp01(park / .35) -
+      .38 * industrial;
+    // Sans bâtiment ni POI (campagne, autoroute), presque personne à pied.
+    if (coverage < .012 && poiPerKm2 < 12) ped = Math.min(ped, .06 + .2 * clamp01(park / .35));
+    let traffic = .30 * farScore + .22 * poiScore +
+      .18 * logScale(roadPerKm2, 30000) + .26 * classScore +
+      .20 * industrial + .12 * commercial;
+    if (coverage < .012 && poiPerKm2 < 12 && classScore < .35) traffic = Math.min(traffic, .14);
+    ped = clamp01(ped); traffic = clamp01(traffic);
+    const label = ped >= .72 ? 'centre animé' : ped >= .5 ? 'quartier vivant' :
+      ped >= .32 ? 'quartier habité' : ped >= .16 ? 'pavillonnaire' :
+      industrial >= .25 ? 'zone industrielle' : 'campagne';
+    return { ped, traffic, label, coverage, far, poiPerKm2, roadPerKm2 };
+  }
+
+  /*
+   * Facteur d'activité selon l'heure locale du lieu, la densité et la
+   * météo. Matin/soir animés, nuit calme sauf centre dense, pluie qui
+   * vide les trottoirs mais pas les routes.
+   */
+  function activityFactor(hour, density, options) {
+    const o = options || {};
+    const h = ((Number(hour) || 0) % 24 + 24) % 24;
+    const pedDensity = clamp01(density && density.ped);
+    const gauss = (center, width) => {
+      let d = Math.abs(h - center); d = Math.min(d, 24 - d);
+      return Math.exp(-(d * d) / (2 * width * width));
+    };
+    let ped = .16 + .62 * gauss(8.2, 1.5) + .55 * gauss(12.6, 1.4) +
+      .78 * gauss(18.2, 1.9) + .30 * gauss(21.5, 1.6);
+    // Nuit : le centre garde une vie, le pavillonnaire s'endort.
+    const night = gauss(2.5, 2.6);
+    ped *= 1 - night * (.82 - .5 * pedDensity);
+    let traffic = .22 + .75 * gauss(8.2, 1.6) + .5 * gauss(12.6, 1.8) + .85 * gauss(17.8, 2.0);
+    traffic *= 1 - night * .72;
+    if (o.weekend) { ped = ped * .92 + .18 * gauss(11, 2.4) + .15 * gauss(16, 2.6); traffic *= .82; }
+    if (o.rain) { ped *= .52; traffic *= 1.06; }
+    return { ped: clamp01(ped), traffic: clamp01(traffic) };
+  }
+
+  const STREET_LIFE_SETTINGS = {
+    off: { pedCap: 0, trafficCap: 6, label: 'Désactivée' },
+    calme: { pedCap: 30, trafficCap: 12, label: 'Calme' },
+    normale: { pedCap: 72, trafficCap: 24, label: 'Normale' },
+    animee: { pedCap: 112, trafficCap: 34, label: 'Animée' }
+  };
+  function streetLifeSetting(value) {
+    return STREET_LIFE_SETTINGS[value] ? value : 'normale';
+  }
+
+  // Effectifs cibles autour du joueur (plafonds stricts, jamais dépassés).
+  function streetLifeTargets(density, activity, setting, adaptiveScale) {
+    const cfg = STREET_LIFE_SETTINGS[streetLifeSetting(setting)];
+    const pedD = clamp01(density && density.ped);
+    const trafD = clamp01(density && density.traffic);
+    const act = activity || { ped: .6, traffic: .6 };
+    const perf = adaptiveScale == null ? 1 : Math.max(.45, Math.min(1, adaptiveScale));
+    const pedestrians = cfg.pedCap === 0 ? 0 : Math.round(cfg.pedCap * perf *
+      clamp01(.04 + .96 * Math.pow(pedD, 1.25)) * clamp01(.15 + .85 * act.ped));
+    const traffic = Math.round(Math.min(cfg.trafficCap,
+      3 + cfg.trafficCap * clamp01(.08 + .92 * Math.pow(trafD, 1.1)) * clamp01(.25 + .75 * act.traffic)));
+    return { pedestrians: Math.min(cfg.pedCap, pedestrians), traffic: Math.min(cfg.trafficCap, traffic) };
+  }
+
+  // Vitesse cible d'un véhicule selon la classe de route, la limite
+  // taguée et la densité : centre dense lent, autoroute fluide.
+  function trafficSpeedForEdge(edge, density) {
+    const highway = String((edge && edge.highway) || '');
+    const base = { motorway: 27, motorway_link: 17, trunk: 21, trunk_link: 14,
+      primary: 14.5, primary_link: 11, secondary: 11.5, secondary_link: 9,
+      tertiary: 9.5, tertiary_link: 8, unclassified: 8.5, residential: 7,
+      living_street: 4, service: 5, road: 8 }[highway] || 8.5;
+    let speed = base;
+    const maxspeed = Number(edge && edge.maxspeed);
+    if (Number.isFinite(maxspeed) && maxspeed > 0) speed = Math.min(speed, maxspeed / 3.6);
+    const d = clamp01(density && density.traffic);
+    const urban = /^(residential|living_street|tertiary|secondary|unclassified|service)/.test(highway);
+    speed *= 1 - (urban ? .38 : .16) * d;
+    return Math.max(2.6, speed);
+  }
+
+  // Un piéton peut-il traverser ? Véhicules approchants au même niveau.
+  function crossingClear(vehicles, point, level) {
+    for (const v of vehicles || []) {
+      if (Math.abs((v.level || 0) - (level || 0)) > .6) continue;
+      const dx = point.x - v.x, dy = point.y - v.y;
+      const d = Math.hypot(dx, dy);
+      const speed = Math.abs(v.speed != null ? v.speed : (v.v || 0));
+      if (d < 7) return false;
+      if (speed > 2 && d < 46) {
+        const vx = v.vx != null ? v.vx : Math.cos(v.a || 0) * speed;
+        const vy = v.vy != null ? v.vy : Math.sin(v.a || 0) * speed;
+        const approaching = (vx * dx + vy * dy) / (d || 1);
+        if (approaching > 2 && d / approaching < 3.4) return false;
+      }
+    }
+    return true;
+  }
+
+  // Esquive : le joueur fonce sur le piéton au même niveau ?
+  function pedestrianThreat(player, ped) {
+    if (!player || !ped) return null;
+    if (Math.abs((player.level || 0) - (ped.level || 0)) > .6) return null;
+    const dx = ped.x - player.x, dy = ped.y - player.y;
+    const d = Math.hypot(dx, dy);
+    const speed = Math.hypot(player.vx || 0, player.vy || 0);
+    if (d > 16 || speed < 4) return d < 2.2 ? { distance: d, speed, contact: true } : null;
+    const approaching = ((player.vx || 0) * dx + (player.vy || 0) * dy) / (d || 1);
+    if (approaching < speed * .45 && d >= 2.2) return null;
+    // Côté d'esquive : perpendiculaire à la trajectoire, loin du joueur.
+    const px = -(player.vy || 0) / (speed || 1), py = (player.vx || 0) / (speed || 1);
+    const sign = (dx * px + dy * py) >= 0 ? 1 : -1;
+    return { distance: d, speed, contact: d < 2.2, dodgeX: px * sign, dodgeY: py * sign };
+  }
+
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, LEVEL_HEIGHT, structureFromTags, edgeLevel, isStructureEdge, edgeSurfaceLevel, pickRoad, levelConnectorAllowed, junctionLevel, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep, poiWeight, poiKind, densityScore, activityFactor, STREET_LIFE_SETTINGS, streetLifeSetting, streetLifeTargets, trafficSpeedForEdge, crossingClear, pedestrianThreat };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);
