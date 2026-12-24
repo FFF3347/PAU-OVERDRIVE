@@ -1,7 +1,7 @@
 'use strict';
-const APP_CACHE='overdrive-app-v7';
+const APP_CACHE='overdrive-app-v8';
 const DATA_CACHE='overdrive-data-v1';
-const APP_FILES=['./','./index.html','./js/main.js','./adventure.js','./data/territories/pau.json'];
+const APP_FILES=['./','./index.html','./js/world.js','./js/main.js','./adventure.js','./data/territories/pau.json'];
 const DATA_HOSTS=['overpass-api.de','overpass.kumi.systems','overpass.private.coffee','overpass.nchc.org.tw','data.geopf.fr'];
 const DATA_TTL=14*24*60*60*1000,MAX_DATA_ENTRIES=80;
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(APP_CACHE);await cache.addAll(APP_FILES);await self.skipWaiting()})()));
