@@ -32,6 +32,9 @@ Jeu de conduite arcade évolutif, actuellement basé sur la carte de Pau. Le dé
 - Import OSM à la demande en quatre secteurs, avec endpoints de repli, déduplication et cache local des territoires.
 - Shell Electron Windows portable avec serveur HTTP local limité à loopback et configuration de fenêtre sécurisée.
 - Validation statique JavaScript, manifestes territoriaux et configuration desktop dans GitHub Actions.
+- Panneaux et noms de rues : rue courante dans le HUD, panneaux aux intersections proches, étiquettes sur les grands axes et la minimap.
+- Sens de circulation local : côté de conduite selon le pays du territoire (recherche d'adresse ou géocodage inverse), sens uniques OSM (`oneway`, ronds-points, autoroutes) respectés par le trafic et les itinéraires de poursuite.
+- Streaming de tuiles : la carte OSM se charge progressivement par tuiles de 1 km autour du joueur, en anticipant la direction de déplacement, pour rouler au-delà de la zone initiale sans bord apparent.
 
 Le prototype géographique dépend encore de services publics OSM/Overpass/Nominatim et de services externes. Ils ne constituent pas une infrastructure garantie ni une API commerciale gratuite et illimitée. La version desktop actuelle reste connectée pour les fonctions cartographiques.
 
@@ -64,6 +67,7 @@ Exploration de la carte, conduite arcade et interactions avec l'environnement.
 ## Architecture et documentation
 
 - `index.html` : interface web et point d'entrée.
+- `js/world.js` : helpers purs testables (noms de rues, sens de circulation, tuiles de streaming), chargés avant le moteur.
 - `js/main.js` : moteur principal Canvas 2D.
 - `adventure.js` : mode Aventure Dino.
 - `electron/main.cjs` : shell desktop Electron.
@@ -102,3 +106,7 @@ Le bandeau de mission/conduite libre est placé dans le flux normal de l'interfa
 ### Cache local et mode hors ligne
 
 OVERDRIVE installe un Service Worker sur HTTPS (GitHub Pages) ou localhost. Il conserve les fichiers de l'application et met en cache les réponses cartographiques Overpass/IGN pendant 14 jours (maximum 80 réponses). Les cartes importées sont également conservées dans IndexedDB. Le cache est réutilisé au prochain lancement ; les données expirées sont actualisées lorsque le réseau est disponible. Un bouton de vidage est disponible dans **Réglages**. Le premier lancement et les nouvelles zones nécessitent une connexion. Voir [le détail technique](docs/graphics-pipeline.md#cache-persistant-et-demarrage--23-decembre-2026).
+
+### Streaming de tuiles et limites connues
+
+Sur les cartes OSM (Pau et territoires choisis par adresse), les tuiles de 1 km autour du joueur sont téléchargées via Overpass au fil de la conduite, une à la fois, puis fusionnées dans la carte (déduplication des segments et bâtiments, origine géographique stable au centre du territoire). Garde-fous : plafond d'objets par tuile (les bâtiments sont différés dans les zones très denses), éviction des tuiles lointaines au-delà de 70 000 segments ou 45 000 bâtiments, pause entre requêtes et repli sur trois serveurs Overpass. Les tuiles streamées ne sont pas persistées dans IndexedDB ; le cache du service worker (14 jours) accélère les rechargements. Limites : la première traversée d'une zone dépend du réseau et de la disponibilité d'Overpass, le décor IGN/Enedis reste propre au territoire initial, et les missions continuent de cibler le réseau déjà chargé.
