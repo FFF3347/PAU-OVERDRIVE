@@ -196,7 +196,124 @@
       .sort((a, b) => b.distance - a.distance);
   }
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign };
+  // ---- Adresse mondiale : zone en kilomètres, antiméridien ----------------
+  // Longitudes « déroulées » : une emprise peut dépasser ±180 (ouest < est
+  // toujours), la projection utilise lonDelta pour rester continue.
+  function normalizeLon(lon) {
+    return ((Number(lon) + 540) % 360) - 180;
+  }
+  function lonDelta(lon, reference) {
+    return normalizeLon(Number(lon) - Number(reference));
+  }
+  // Emprise [sud, ouest, nord, est] de widthKm × heightKm autour d'un point.
+  function boundsAroundKm(lat, lon, widthKm, heightKm) {
+    const la = Math.max(-85, Math.min(85, Number(lat) || 0));
+    const lo = normalizeLon(lon);
+    const w = Math.max(.2, Math.min(60, Number(widthKm) || 3));
+    const h = Math.max(.2, Math.min(60, Number(heightKm) || w));
+    const halfLat = (h / 2) / 111.32;
+    const cos = Math.max(.12, Math.abs(Math.cos(la * Math.PI / 180)));
+    const halfLon = Math.min(180, (w / 2) / (111.32 * cos));
+    return [Math.max(-85, la - halfLat), lo - halfLon, Math.min(85, la + halfLat), lo + halfLon];
+  }
+  function boundsSizeKm(bounds) {
+    const [s, w, n, e] = bounds;
+    const midLat = (s + n) / 2;
+    return {
+      heightKm: (n - s) * 111.32,
+      widthKm: (e - w) * 111.32 * Math.max(.12, Math.abs(Math.cos(midLat * Math.PI / 180)))
+    };
+  }
+  function crossesAntimeridian(bounds) {
+    return bounds[1] < -180 || bounds[3] > 180;
+  }
+  // Découpe une emprise déroulée en boîtes normalisées acceptées par Overpass.
+  function splitBoundsForOverpass(bounds) {
+    const [s, w, n, e] = bounds;
+    if (!crossesAntimeridian(bounds)) return [[s, w, n, e]];
+    if (e - w >= 360) return [[s, -180, n, 180]];
+    const boxes = [];
+    let start = w;
+    while (start < e) {
+      const segStart = normalizeLon(start);
+      const room = 180 - segStart;
+      const segEnd = Math.min(e, start + room);
+      boxes.push([s, segStart, n, segStart + (segEnd - start)]);
+      start = segEnd;
+    }
+    return boxes.filter(b => b[3] > b[1]);
+  }
+
+  // Résultat Nominatim -> lieu exploitable par l'UI (désambiguïsation).
+  function parsePlaceResult(item) {
+    if (!item) return null;
+    const lat = Number(item.lat), lon = Number(item.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const a = item.address || {};
+    const label = String(item.display_name || item.name || '').trim();
+    const locality = a.city || a.town || a.village || a.municipality || a.county || a.state || '';
+    const detail = [a.postcode, locality, a.country].filter(Boolean).join(' · ');
+    return {
+      label, detail, lat, lon,
+      countryCode: String(a.country_code || '').toUpperCase(),
+      country: a.country || '', postcode: a.postcode || '', locality,
+      type: item.type || '', osmType: item.osm_type || '', osmId: item.osm_id || null
+    };
+  }
+  function placeKey(place) {
+    if (!place) return '';
+    return Number(place.lat).toFixed(5) + ',' + Number(place.lon).toFixed(5);
+  }
+  function upsertRecentPlace(list, place, max) {
+    const key = placeKey(place);
+    const out = [place, ...(list || []).filter(p => placeKey(p) !== key)];
+    return out.slice(0, max || 8);
+  }
+  function toggleFavoritePlace(list, place, max) {
+    const key = placeKey(place);
+    const current = list || [];
+    if (current.some(p => placeKey(p) === key)) return current.filter(p => placeKey(p) !== key);
+    return [place, ...current].slice(0, max || 12);
+  }
+
+  // Fuseau approximatif sans API : décalage solaire par longitude, au format
+  // Etc/GMT accepté par Intl (signe inversé, convention POSIX).
+  function approxTimezoneForLon(lon) {
+    const offset = Math.max(-12, Math.min(14, Math.round(normalizeLon(lon) / 15)));
+    if (offset === 0) return 'Etc/GMT';
+    return 'Etc/GMT' + (offset > 0 ? '-' : '+') + Math.abs(offset);
+  }
+
+  // ---- Persistance des tuiles streamées ------------------------------------
+  // Clé stable par emprise géographique de la tuile (arrondie à ~1 m).
+  function tileCacheKey(geoBounds) {
+    return 'tile:' + geoBounds.map(v => Number(v).toFixed(5)).join(',');
+  }
+  /*
+   * Élagage du cache tuiles : entrées {key,cachedAt,bytes}. Renvoie les clés
+   * à supprimer (expirées d'abord, puis plus anciennes au-delà des plafonds).
+   */
+  function pruneTileEntries(entries, options) {
+    const opts = options || {};
+    const now = opts.now || Date.now();
+    const ttl = opts.ttlMs || 14 * 24 * 60 * 60 * 1000;
+    const maxEntries = opts.maxEntries || 120;
+    const maxBytes = opts.maxBytes || 40 * 1024 * 1024;
+    const sorted = [...(entries || [])].sort((a, b) => (b.cachedAt || 0) - (a.cachedAt || 0));
+    const remove = [];
+    let kept = 0, bytes = 0;
+    for (const entry of sorted) {
+      const expired = now - (entry.cachedAt || 0) > ttl;
+      if (expired || kept >= maxEntries || bytes + (entry.bytes || 0) > maxBytes) {
+        remove.push(entry.key);
+      } else {
+        kept++; bytes += entry.bytes || 0;
+      }
+    }
+    return remove;
+  }
+
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);
