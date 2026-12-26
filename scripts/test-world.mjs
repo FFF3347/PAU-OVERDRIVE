@@ -732,4 +732,24 @@ assert.ok(World.activityFactor(18.2, parisLike, { fog: true }).traffic < evening
 assert.ok(World.trafficSpeedForEdge({ highway: 'primary' }, ruralLike, .58) <
   World.trafficSpeedForEdge({ highway: 'primary' }, ruralLike, 1), 'trafic ralenti sur neige');
 
-console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving, real terrain, grade-separated bridges/tunnels, street life density/activity/caps/crossing/dodge, real weather/seasons/sun/grip');
+// Sols wet/wear (lot A) : sec discret, pluie trempée lisible, neige/verglas priment
+const gsDry = World.groundSurfaceStyle(wClear);
+assert.equal(gsDry.label, 'sol sec'); assert.equal(gsDry.puddleAlpha, 0);
+assert.equal(gsDry.road, '#364448'); assert.ok(gsDry.sheenAlpha === 0);
+const gsRain = World.groundSurfaceStyle(wRain);
+assert.ok(gsRain.wet > .6 && gsRain.label === 'sol trempé', 'pluie = sol trempé');
+assert.ok(gsRain.sheenAlpha > .25 && gsRain.puddleAlpha > .5 && gsRain.rippleAlpha > 0,
+  'reflets, flaques et anneaux sous la pluie');
+assert.ok(gsRain.wearAlpha > gsDry.wearAlpha && gsRain.markingAlpha < gsDry.markingAlpha,
+  'usure révélée et marquage effacé quand mouillé');
+assert.ok(gsRain.groundShade < 1 && gsRain.road !== gsDry.road, 'sols assombris');
+const gsSnow = World.groundSurfaceStyle(wSnow);
+assert.equal(gsSnow.label, 'neige'); assert.equal(gsSnow.road, '#9fb2b5');
+const gsIce = World.groundSurfaceStyle(wIce);
+assert.equal(gsIce.label, 'verglas');
+const gsFog = World.groundSurfaceStyle(wFog);
+assert.ok(gsFog.wet > 0 && gsFog.rippleAlpha === 0, 'brouillard humide sans anneaux');
+assert.equal(World.groundSurfaceStyle(null).label, 'sol sec', 'état absent = sec sûr');
+assert.equal(World.groundSurfaceStyle({ wetness: 5 }).wet, 1, 'wetness bornée');
+
+console.log('OK world helpers: street labels, driving side, oneway, tiles, world address, tile cache, realistic buildings, IGN BD TOPO mapping/merge/fallback, drift/boost driving, real terrain, grade-separated bridges/tunnels, street life density/activity/caps/crossing/dodge, real weather/seasons/sun/grip, wet/wear ground style');

@@ -1949,7 +1949,56 @@
     }
   }
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, LEVEL_HEIGHT, structureFromTags, edgeLevel, isStructureEdge, edgeSurfaceLevel, pickRoad, levelConnectorAllowed, junctionLevel, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep, poiWeight, poiKind, densityScore, activityFactor, STREET_LIFE_SETTINGS, streetLifeSetting, streetLifeTargets, trafficSpeedForEdge, crossingClear, pedestrianThreat, WEATHER_SETTINGS, weatherSetting, seasonFor, dayOfYearFromISO, weatherStateFromCurrent, weatherParticleBudget, forcedWeatherState };
+  /*
+   * Style de sol cartoon « wet/wear » (lot A vivier) : palette et
+   * intensités déterministes dérivées de l'état météo normalisé.
+   * Aucun asset, aucun photoréalisme : aplats sombres saturés quand
+   * le sol est mouillé, reflets clairs en bandes, usure (raccords,
+   * fissures, peinture effacée) toujours présente mais plus lisible
+   * sous la pluie. Le rendu borne le coût (près du joueur seulement).
+   */
+  function groundSurfaceStyle(state) {
+    const ws = state || {};
+    const wet = clamp01(Number(ws.wetness) || 0);
+    const snow = clamp01(Number(ws.snowCover) || 0);
+    const ice = clamp01(Number(ws.iceRisk) || 0);
+    const raining = ['rain', 'drizzle', 'thunder', 'hail'].includes(ws.kind);
+    const mix = (dry, soaked, t) => {
+      const a = parseInt((parseCssColor(dry) || '#000000').slice(1), 16);
+      const b = parseInt((parseCssColor(soaked) || '#000000').slice(1), 16);
+      const ch = shift => Math.round(((a >> shift) & 255) +
+        (((b >> shift) & 255) - ((a >> shift) & 255)) * t)
+        .toString(16).padStart(2, '0');
+      return '#' + ch(16) + ch(8) + ch(0);
+    };
+    // Neige et verglas priment sur le mouillé pour la chaussée.
+    const road = snow > .55 ? '#9fb2b5'
+      : ice > .6 ? mix('#364448', '#7d99a8', .55)
+      : mix('#364448', '#1d2b33', wet);
+    const shoulder = snow > .4 ? '#e6ebe8' : mix('#c2bbab', '#8d8674', wet);
+    const sidewalk = mix('#d8cfba', '#a79c84', wet);
+    return {
+      wet, snow, ice, raining,
+      road, shoulder, sidewalk,
+      // Assombrissement/saturation des sols végétalisés mouillés.
+      groundShade: 1 - .3 * wet * (1 - snow),
+      parkShade: 1 - .26 * wet * (1 - snow),
+      // Reflets cartoon : bandes claires sur les trajectoires de roues.
+      sheenAlpha: raining || wet > .3 ? .1 + .34 * wet : .16 * wet,
+      puddleAlpha: wet > .3 ? .3 + .42 * wet : 0,
+      rippleAlpha: raining ? .25 + .45 * clamp01(Number(ws.intensity) || 0) : 0,
+      // Usure : raccords sombres et peinture claire effacée, révélés
+      // par le contraste du sol mouillé, discrets par temps sec.
+      wearAlpha: .16 + .5 * wet,
+      patchAlpha: .12 + .34 * wet,
+      markingAlpha: .88 - .38 * wet,
+      label: snow > .55 ? 'neige' : ice > .6 ? 'verglas'
+        : wet > .65 ? 'sol trempé' : wet > .3 ? 'sol mouillé'
+        : wet > .05 ? 'sol humide' : 'sol sec'
+    };
+  }
+
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, LEVEL_HEIGHT, structureFromTags, edgeLevel, isStructureEdge, edgeSurfaceLevel, pickRoad, levelConnectorAllowed, junctionLevel, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep, poiWeight, poiKind, densityScore, activityFactor, STREET_LIFE_SETTINGS, streetLifeSetting, streetLifeTargets, trafficSpeedForEdge, crossingClear, pedestrianThreat, WEATHER_SETTINGS, weatherSetting, seasonFor, dayOfYearFromISO, weatherStateFromCurrent, weatherParticleBudget, forcedWeatherState, groundSurfaceStyle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);
