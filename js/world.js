@@ -429,7 +429,7 @@
   // ---- Persistance des tuiles streamées ------------------------------------
   // Clé stable par emprise géographique de la tuile (arrondie à ~1 m).
   function tileCacheKey(geoBounds) {
-    return 'tile2:' + geoBounds.map(v => Number(v).toFixed(5)).join(',');
+    return 'tile3:' + geoBounds.map(v => Number(v).toFixed(5)).join(',');
   }
   /*
    * Élagage du cache tuiles : entrées {key,cachedAt,bytes}. Renvoie les clés
@@ -565,9 +565,11 @@
     let roofShape = pitchedByDefault ? pitchedShape() : 'flat';
     // Hauteur de toit mesurée (IGN : altitude max-min du toit) : un
     // faîtage net prouve la pente, une différence nulle prouve le plat.
-    const measuredRoofHeight = Number(t['roof:height']) || 0;
-    if (!t['roof:shape'] && measuredRoofHeight >= .8 && !tower) roofShape = pitchedShape();
-    if (!t['roof:shape'] && t['roof:height'] != null && measuredRoofHeight <= .25) roofShape = 'flat';
+    const measuredRoofHeight = t['roof:height'] != null && t['roof:height'] !== '' && Number.isFinite(Number(t['roof:height'])) ? Number(t['roof:height']) : null;
+    // Seuil Isard/BD TOPO : sous 0,5 m d'écart égout→faîtage, toit plat ;
+    // au-delà, la pente mesurée fait foi, sans plancher cartoon.
+    if (!t['roof:shape'] && measuredRoofHeight != null && measuredRoofHeight >= .5 && !tower) roofShape = pitchedShape();
+    if (!t['roof:shape'] && measuredRoofHeight != null && measuredRoofHeight < .5) roofShape = 'flat';
     roofShape = normalizeRoofShape(t['roof:shape'], roofShape);
     // Matériau par défaut selon le lieu : tuiles terre cuite dans le
     // Sud-Ouest (Pau), ardoise au nord/ouest de la France, zinc pour
@@ -608,7 +610,8 @@
       roofColor: parseCssColor(t['roof:colour'] || t['roof:color']) ? 'mapped' : 'generated',
       facadeMaterial: t['building:material'] ? 'mapped' : 'generated',
       roofMaterial: t['roof:material'] ? 'mapped' : 'generated',
-      roofShape: t['roof:shape'] ? 'mapped' : measuredRoofHeight >= .8 || (t['roof:height'] != null && measuredRoofHeight <= .25) ? 'measured' : 'generated',
+      roofShape: t['roof:shape'] ? 'mapped' : measuredRoofHeight != null ? 'measured' : 'generated',
+      roofHeight: measuredRoofHeight != null ? 'measured' : 'generated',
       levels: levels ? (ign ? 'measured' : 'mapped') : 'estimated',
       height: Number(t.height) ? 'measured' : levels ? 'estimated' : 'generated',
       type: ign && type !== 'yes' ? 'mapped' : type !== 'yes' ? 'mapped' : 'generated',
@@ -619,7 +622,8 @@
       roofShape, roofMaterial, facadeMaterial,
       facadeColor: parseCssColor(t['building:colour'] || t['building:color']) || pickStable(facadePalettes[facadeMaterial] || facadePalettes.plaster, seed + ':facadecolor'),
       roofColor: parseCssColor(t['roof:colour'] || t['roof:color']) || pickStable(roofPalettes[roofMaterial] || roofPalettes.tiles, seed + ':roofcolor'),
-      roofHeight: Math.max(0, Math.min(12, Number(t['roof:height']) || 0)),
+      roofHeight: Math.max(0, Math.min(15, measuredRoofHeight || 0)),
+      roofMeasured: measuredRoofHeight != null,
       groundUse: t.shop ? 'shop' : t.amenity ? 'amenity' : commercial ? 'commercial' : houseLike ? 'house' : 'residential',
       litRatio: .35 + hash01(seed + ':lit') * .4
     };
@@ -1183,6 +1187,51 @@
     const first = String(code || '').trim().charAt(0);
     return { '1': 'stone', '2': 'brick', '3': 'concrete', '4': 'wood' }[first] || '';
   }
+
+  /*
+   * Mesure égout→faîtage BD TOPO (concept Isard bdtopoRoofs, code maison) :
+   * hauteur = sol → gouttière (égout) ; altitude_maximale_toit = faîtage ;
+   * altitude_minimale_toit = altitude du contour, souvent absente (Pau).
+   * Priorité : altitudes contour+faîtage si présentes, sinon faîtage
+   * rapporté au sol moins la hauteur d'égout. Valeurs aberrantes écartées,
+   * repli hauteur seule (toit généré dans la hauteur, côté rendu).
+   */
+  function ignRoofMeasure(props) {
+    const p = props || {};
+    const num = v => (v == null || v === '' ? NaN : Number(v));
+    const round1 = v => Math.round(v * 10) / 10;
+    const hauteur = num(p.hauteur);
+    const sol = num(p.altitude_minimale_sol);
+    const eaveAlt = num(p.altitude_minimale_toit);
+    const ridgeAlt = num(p.altitude_maximale_toit);
+    let eavesHeight = Number.isFinite(hauteur) && hauteur > 0 ? round1(hauteur) : 0;
+    let roofHeight = null, ridgeHeight = null;
+    if (Number.isFinite(eaveAlt) && Number.isFinite(ridgeAlt) && !(eaveAlt <= 0 && ridgeAlt <= 0)) {
+      const roof = ridgeAlt - eaveAlt;
+      // Cohérence du contour : égout dérivé confronté au sol et à hauteur,
+      // sinon contour non-égout ou sentinelle -> repli formule sol ci-dessous.
+      const derivedEaves = Number.isFinite(sol) ? eaveAlt - sol : null;
+      const coherent = derivedEaves == null
+        || (derivedEaves >= 1.5 && derivedEaves <= 90
+          && (!(hauteur > 0) || Math.abs(derivedEaves - hauteur) <= 2.5));
+      if (coherent && roof >= -0.5 && roof <= 15) {
+        roofHeight = round1(Math.max(0, roof));
+        if (derivedEaves != null) {
+          if (!(hauteur > 0)) eavesHeight = round1(derivedEaves);
+          ridgeHeight = round1(ridgeAlt - sol);
+        }
+      }
+    }
+    if (roofHeight == null && Number.isFinite(ridgeAlt) && Number.isFinite(sol) && eavesHeight > 0) {
+      const roof = ridgeAlt - sol - eavesHeight;
+      if (roof >= -0.5 && roof <= 15) {
+        roofHeight = round1(Math.max(0, roof));
+        ridgeHeight = round1(ridgeAlt - sol);
+      }
+    }
+    if (ridgeHeight != null && (ridgeHeight < 1.5 || ridgeHeight > 105)) ridgeHeight = null;
+    return { eavesHeight, roofHeight, ridgeHeight, measured: roofHeight != null };
+  }
   // Attributs BD TOPO -> tags façon OSM consommés par buildingStyle().
   function ignBuildingTags(props) {
     const p = props || {};
@@ -1206,18 +1255,15 @@
     if (p.cleabs) tags['ign:cleabs'] = String(p.cleabs);
     if (p.usage_1) tags['ign:usage'] = String(p.usage_1);
     if (p.nature) tags['ign:nature'] = String(p.nature);
-    const height = Number(p.hauteur);
-    if (Number.isFinite(height) && height > 0) tags.height = String(height);
+    const measure = ignRoofMeasure(p);
+    if (measure.eavesHeight > 0) tags.height = String(measure.eavesHeight);
+    if (measure.roofHeight != null) tags['roof:height'] = String(measure.roofHeight);
+    if (measure.ridgeHeight != null) tags['ign:ridge-height'] = String(measure.ridgeHeight);
     if (levels > 0) tags['building:levels'] = String(levels);
     const roofMat = ignRoofMaterial(p.materiaux_de_la_toiture);
     if (roofMat) tags['roof:material'] = roofMat;
     const wallMat = ignWallMaterial(p.materiaux_des_murs);
     if (wallMat) tags['building:material'] = wallMat;
-    // Hauteur de toit mesurée : écart altitude max/min du toit.
-    const altMin = Number(p.altitude_minimale_toit), altMax = Number(p.altitude_maximale_toit);
-    if (Number.isFinite(altMin) && Number.isFinite(altMax) && altMax >= altMin) {
-      tags['roof:height'] = String(Math.round((altMax - altMin) * 10) / 10);
-    }
     if (/commercial/i.test(usage2) && type === 'residential') tags.shop = 'yes';
     return tags;
   }
@@ -1998,7 +2044,7 @@
     };
   }
 
-  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, LEVEL_HEIGHT, structureFromTags, edgeLevel, isStructureEdge, edgeSurfaceLevel, pickRoad, levelConnectorAllowed, junctionLevel, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep, poiWeight, poiKind, densityScore, activityFactor, STREET_LIFE_SETTINGS, streetLifeSetting, streetLifeTargets, trafficSpeedForEdge, crossingClear, pedestrianThreat, WEATHER_SETTINGS, weatherSetting, seasonFor, dayOfYearFromISO, weatherStateFromCurrent, weatherParticleBudget, forcedWeatherState, groundSurfaceStyle };
+  const api = { TILE_SIZE, tileForPoint, tileKey, parseTileKey, tileCenter, desiredTiles, tileGeoBounds, tilesIntersecting, evictionCandidates, streetLabel, truncateLabel, selectStreetSigns, LEFT_HAND_COUNTRIES, drivingSideForCountry, parseOneway, allowedDirections, trafficOffsetSign, LEVEL_HEIGHT, structureFromTags, edgeLevel, isStructureEdge, edgeSurfaceLevel, pickRoad, levelConnectorAllowed, junctionLevel, normalizeLon, lonDelta, boundsAroundKm, boundsSizeKm, crossesAntimeridian, splitBoundsForOverpass, parsePlaceResult, placeKey, upsertRecentPlace, toggleFavoritePlace, approxTimezoneForLon, tileCacheKey, pruneTileEntries, stableHash, hash01, parseCssColor, shadeHex, normalizeMaterial, normalizeRoofShape, buildingStyle, sunVector, faceShade, roofPlan, roofMesh, offsetPolygon, simplifyFootprint, buildingVolumes, buildingLOD, ignRoofMaterial, ignWallMaterial, ignRoofMeasure, ignBuildingTags, ignBuildingsToElements, mergeIgnBuildings, TERRAIN_N, smoothTerrainValues, makeTerrainGrid, sampleTerrainGrid, terrainGradient, slopeAlong, buildingBaseElevation, terrariumHeight, slippyTile, mercatorPixel, worldToLatLon, terrainTileCacheKey, driveStep, poiWeight, poiKind, densityScore, activityFactor, STREET_LIFE_SETTINGS, streetLifeSetting, streetLifeTargets, trafficSpeedForEdge, crossingClear, pedestrianThreat, WEATHER_SETTINGS, weatherSetting, seasonFor, dayOfYearFromISO, weatherStateFromCurrent, weatherParticleBudget, forcedWeatherState, groundSurfaceStyle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.OverdriveWorld = api;
 })(typeof window !== 'undefined' ? window : globalThis);

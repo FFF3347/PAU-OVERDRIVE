@@ -98,7 +98,7 @@ assert.equal(World.approxTimezoneForLon(139.7), 'Etc/GMT-9'); // Tokyo
 assert.equal(World.approxTimezoneForLon(-74), 'Etc/GMT+5');   // New York
 
 // Cache tuiles : clé stable, élagage TTL + plafonds
-assert.equal(World.tileCacheKey([43.3, -0.33, 43.31, -0.32]), 'tile2:43.30000,-0.33000,43.31000,-0.32000');
+assert.equal(World.tileCacheKey([43.3, -0.33, 43.31, -0.32]), 'tile3:43.30000,-0.33000,43.31000,-0.32000');
 const now = 100 * 24 * 3600 * 1000;
 const prune = World.pruneTileEntries([
   { key: 'fresh', cachedAt: now - 1000, bytes: 100 },
@@ -281,6 +281,26 @@ assert.equal(ignStyle.provenance.height, 'measured');
 assert.equal(ignStyle.provenance.roofShape, 'measured');
 assert.equal(ignStyle.provenance.levels, 'measured');
 assert.equal(ignStyle.provenance.footprint, 'measured');
+
+// Mesure égout→faîtage : contour présent, contour absent (cas Pau), plat, aberrant
+assert.deepEqual(World.ignRoofMeasure({ hauteur: 6.4, altitude_minimale_sol: 203.7, altitude_minimale_toit: 210.1, altitude_maximale_toit: 213.3 }),
+  { eavesHeight: 6.4, roofHeight: 3.2, ridgeHeight: 9.6, measured: true });
+assert.deepEqual(World.ignRoofMeasure({ hauteur: 4.1, altitude_minimale_sol: 207.2, altitude_minimale_toit: null, altitude_maximale_toit: 213.1 }),
+  { eavesHeight: 4.1, roofHeight: 1.8, ridgeHeight: 5.9, measured: true }, 'faîtage sans altitude de contour : sol + hauteur');
+assert.equal(World.ignRoofMeasure({ hauteur: 5, altitude_minimale_sol: 200, altitude_maximale_toit: 205.2 }).roofHeight, 0.2, 'plat mesuré');
+assert.equal(World.ignRoofMeasure({ hauteur: 5, altitude_minimale_sol: 200, altitude_maximale_toit: 230 }).roofHeight, null, 'faîtage aberrant écarté');
+assert.equal(World.ignRoofMeasure({ hauteur: 5 }).measured, false, 'hauteur seule : toit généré');
+assert.equal(World.ignRoofMeasure({ hauteur: 6, altitude_minimale_sol: 200, altitude_minimale_toit: 0, altitude_maximale_toit: 0 }).roofHeight, null, 'sentinelles 0/0 rejetées');
+assert.equal(World.ignRoofMeasure({ hauteur: 6, altitude_minimale_sol: 200, altitude_minimale_toit: 215, altitude_maximale_toit: 217 }).roofHeight, 11, 'contour incohérent : repli formule sol, pas le contour');
+assert.equal(World.ignRoofMeasure({ hauteur: 6, altitude_minimale_sol: 200, altitude_minimale_toit: 206.2, altitude_maximale_toit: 209 }).eavesHeight, 6, 'hauteur fait foi pour les murs');
+const ignPau = World.ignBuildingTags({ usage_1: 'Résidentiel', hauteur: 4.1, altitude_minimale_sol: 207.2, altitude_maximale_toit: 213.1 });
+assert.equal(ignPau['roof:height'], '1.8');
+assert.equal(ignPau['ign:ridge-height'], '5.9');
+const ignLowRoof = World.buildingStyle({ building: 'residential', height: '4', 'roof:height': '0.6', 'source:building': 'IGN BD TOPO' }, 'ign3', { countryCode: 'FR', latitude: 43.33, longitude: -.327, area: 100, aspect: 1.5, height: 4, source: 'IGN' });
+assert.ok(ignLowRoof.roofShape !== 'flat', 'pente mesurée 0,6 m respectée, pas aplatie');
+assert.equal(ignLowRoof.roofHeight, 0.6);
+assert.equal(ignLowRoof.roofMeasured, true);
+
 const ignFlat = World.buildingStyle({ building: 'commercial', height: '5', 'roof:height': '0.1', 'source:building': 'IGN BD TOPO' }, 'ign2', { countryCode: 'FR', latitude: 43.33, longitude: -.327, area: 900, aspect: 1.4, height: 5, source: 'IGN' });
 assert.equal(ignFlat.roofShape, 'flat', 'écart de toit mesuré ~0 = toit plat');
 
