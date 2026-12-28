@@ -63,7 +63,7 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 
 ## Cache persistant et démarrage
 
-- Un Service Worker met en cache l'application (HTML, scripts et manifeste Pau) pour accélérer les lancements suivants et permettre le repli hors ligne des ressources déjà installées. Cache applicatif `overdrive-app-v23` au 26 décembre 2026, cache données `overdrive-data-v1`.
+- Un Service Worker met en cache l'application (HTML, scripts et manifeste Pau) pour accélérer les lancements suivants et permettre le repli hors ligne des ressources déjà installées. Cache applicatif `overdrive-app-v25` au 28 décembre 2026 (menu pause PR #110 en v24, soutien PayPal PR #111 en v25), cache données `overdrive-data-v1`.
 - Les réponses GET des services Overpass, IGN/GeoPF et Terrarium (S3) sont conservées dans Cache Storage pendant 14 jours, avec une stratégie cache-first et revalidation après expiration ; les réponses en cache restent utilisables si le réseau est indisponible.
 - Le cache des données externes est plafonné à 80 entrées pour limiter l'occupation du stockage. Le cache applicatif est versionné et remplacé lors des mises à jour.
 - IndexedDB, base historique `pau-overdrive-cache` en version 3, contient `maps` (huit territoires récents au maximum), `tiles` (tuiles streamées, 14 jours, 120 entrées, environ 40 Mo au total, 3 Mo par tuile), `places` (favoris et récents, repli `localStorage`) et `terrain` (grilles d'élévation, 30 jours, 240 tuiles). Le bouton « Vider le cache des données » des réglages efface cartes et tuiles IndexedDB ainsi que les réponses cartographiques externes, sans supprimer les fichiers de l'application ni la progression.
@@ -75,7 +75,7 @@ Ces changements sont indépendants du post-traitement graphique et ne modifient 
 - Panneaux et noms de rues : rue courante dans le HUD, panneaux aux intersections proches et étiquettes sur les grands axes et la minimap, avec anti-collision écran.
 - Sens de circulation local : le trafic roule du côté du pays du territoire et respecte les sens uniques OSM ; mention « conduite à gauche » dans le HUD le cas échéant.
 - Choix du lieu simplifié : accueil avec lieu actuel et trois entrées lisibles, résultat d'adresse = chargement puis démarrage directs, options avancées repliées, gros boutons tactiles.
-- Les tuiles streamées sont persistées dans IndexedDB et réutilisées au rechargement ; le cache applicatif du service worker est versionné (`overdrive-app-v23` au 26 décembre 2026, après la PR #109 lot A wet/wear).
+- Les tuiles streamées sont persistées dans IndexedDB et réutilisées au rechargement ; le cache applicatif du service worker est versionné (`overdrive-app-v25` au 28 décembre 2026, après les PR #110 menu pause et #111 soutien PayPal).
 
 ## Road visibility culling
 

@@ -95,7 +95,7 @@ Les clients web, Windows, Mac et mobile devront utiliser le même protocole. Git
 Aucun coût d'hébergement, abonnement, compte développeur Apple/Google ou frais de publication ne doit être engagé sans décision explicite.
 
 
-## État vérifié au 24 décembre 2026
+## État vérifié au 28 décembre 2026
 
 - Web GitHub Pages actif sous le nom et l'URL historiques PAU-OVERDRIVE ; produit nommé WORLD OVERDRIVE.
 - iPhone : adresse mondiale, favoris/récents, streaming, bâtiments cartoon, bâtiments mesurés IGN en France, vraie dérive à deux pouces et boost verrouillé testés.
@@ -105,3 +105,4 @@ Aucun coût d'hébergement, abonnement, compte développeur Apple/Google ou frai
 - Relief réel (IGN RGE ALTI en France, Terrarium ailleurs) et franchissements dénivelés (passage sous pont, tablier avec parapets, tunnel avec portails) : implémentés, testés sur iPhone et fusionnés (PR #105).
 - Vie des rues (piétons cartoon, densité proxy mesurée, trafic proportionné, réglage Calme/Normale/Animée/Désactivée) : implémentée et fusionnée dans `main`, smoke-testée hors navigateur sur ville synthétique dense, chiffres témoins mesurés sur données OSM réelles (Pau centre, Paris, pavillonnaire, industriel, rural).
 - Météo et saisons réelles du lieu (Open-Meteo CC BY 4.0, soleil daté, pluie/neige/brouillard, adhérence, réglage forcé) : implémentées et fusionnées dans `main`, témoins réels mesurés le 24 décembre 2026 (Pau, Reykjavik, Tourmalet, Marrakech, Sydney). Sols cartoon « wet/wear » sous pluie réelle (lot A, PR #109, badge HUD « LOT A · SOLS WET/WEAR », service worker `overdrive-app-v23`) : validés par Fred le 26 décembre 2026 et fusionnés dans `main` le même soir.
+- Menu pause plein écran à onglets (Carte/Contrôles/Réglages/Sortie) et soutien PayPal discret dans l'onglet Sortie (facultatif, jeu gratuit) : fusionnés dans `main` le 28 décembre 2026 (PR #110 et #111), service worker `overdrive-app-v25`.

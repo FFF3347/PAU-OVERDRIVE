@@ -92,10 +92,11 @@ La prise en charge exacte dépend du mapping Gamepad exposé par le navigateur.
 - Vie des rues : piétons cartoon et trafic proportionnés à la densité mesurée du lieu. La densité est un proxy calculé dans un rayon de 300 m depuis les données déjà streamées — empreintes et étages des bâtiments (IGN en France, OSM ailleurs), POI commerces/écoles/transports, landuse, classes de route — pas un recensement. Heure locale du lieu, week-end et pluie modulent l'activité : matin et soir animés, nuit calme sauf centre, trottoirs vidés sous la pluie. Les piétons marchent sur les trottoirs, traversent aux passages piétons tagués OSM ou aux intersections après avoir attendu que la voie soit libre, flânent, marchent en petits groupes, sursautent et esquivent quand le joueur arrive vite ; un contact à basse vitesse donne une chute cartoon et un malus de 5 €, jamais de gore. Le trafic suit la classe de route, la limite `maxspeed` taguée et la densité : centre dense lent et nombreux, rural rare, autoroute fluide, congestion douce et freinage courtois devant un piéton en traversée. Réglage **Réglages → Vie des rues** : Calme, Normale (défaut), Animée ou Désactivée, avec plafonds stricts et réduction automatique si la cadence chute. Libellé de densité affiché dans le HUD.
 - Météo et saisons réelles du lieu : par défaut, le ciel, la lumière, le sol et l'adhérence suivent la météo réelle de l'adresse (Open-Meteo Forecast, sans clé, CC BY 4.0, attribution dans le HUD), l'heure locale, la date et la latitude. Soleil daté (déclinaison saisonnière, correction longitude/fuseau : 21 h civile à Pau en été reste claire), aube/crépuscule/nuit avec étoiles et lune, nuages selon couverture, brouillard qui voile le lointain sans rendre injouable, pluie/bruine/averses avec flaques à anneaux, éclaboussures et gerbes, sols cartoon « wet/wear » (chaussée et trottoirs assombris, reflets sur les trajectoires de roues, usure/raccords/fissures révélés, marquage effacé, sols végétalisés saturés ; badge HUD « LOT A · SOLS WET/WEAR » et état du sol dans la ligne météo), neige avec sol et toits blanchis, grêle et orage brefs, verglas quand le froid humide le justifie. Saisons des deux hémisphères : printemps vert tendre et fleurs, été dense, automne orangé, hiver dénudé, tropiques sans faux hiver, neige persistante en montagne froide. Adhérence cohérente : freinage allongé et glisse amplifiée du sec (1) à la pluie (~0,75), la neige (~0,58) et le verglas (~0,42), seuils de dérive assistée abaissés en conséquence, trafic ralenti, piétons moins nombreux avec parapluies. Cache 30 minutes par lieu arrondi, rafraîchissement quand on change de région, repli hors ligne sur la dernière météo connue ou la saison/heure seules, jamais de blocage du démarrage. Réglage **Réglages → Météo** : Réelle (défaut), Soleil, Pluie, Neige, Brouillard ou Nuit forcés, signalés « (forcée) » dans le HUD avec icône, température et saison.
 - Conduite arcade : vraie dérive à vecteur vitesse distinct du cap, dérive assistée tactile à deux pouces, boost autonome et verrouillable au double-appui, jauge rechargée par la dérive propre, physique pure testée en simulation (`driveStep` dans `js/world.js`).
+- Menu pause plein écran à onglets **Carte / Contrôles / Réglages / Sortie** (bouton Ⅱ, Échap ou Start manette, scène figée derrière, résumé de session, **Reprendre** mis en avant, recommencer en deux taps) : fusionné le 28 décembre 2026 (PR #110). Dans l'onglet **Sortie**, bouton discret **❤️ Soutenir via PayPal** (nouvel onglet) : facultatif, le jeu reste gratuit (PR #111, fusionnée le 28 décembre 2026).
 - Shell Electron Windows portable avec serveur HTTP local limité à loopback et configuration de fenêtre sécurisée.
 - Validation statique JavaScript, manifestes territoriaux et configuration desktop par `scripts/validate-game.mjs` ; helpers monde, bâtiments, IGN et conduite par `scripts/test-world.mjs`.
 
-### Évolutions fusionnées le 24 décembre 2026
+### Évolutions fusionnées récentes (24 au 28 décembre 2026)
 
 | PR | Livraison |
 |---|---|
@@ -108,6 +109,11 @@ La prise en charge exacte dépend du mapping Gamepad exposé par le navigateur.
 | [#104](https://github.com/FFF3347/PAU-OVERDRIVE/pull/104) | Documentation alignée sur les PR #98 à #103 |
 | [#105](https://github.com/FFF3347/PAU-OVERDRIVE/pull/105) | Terrain et relief réels (IGN RGE ALTI, Terrarium), franchissements dénivelés ponts/tunnels conscients du niveau |
 | [#106](https://github.com/FFF3347/PAU-OVERDRIVE/pull/106) | Vie des rues : piétons cartoon et trafic selon la densité mesurée du lieu |
+| [#107](https://github.com/FFF3347/PAU-OVERDRIVE/pull/107) | Météo et saisons réelles du lieu (Open-Meteo, soleil daté, adhérence selon le sol) |
+| [#108](https://github.com/FFF3347/PAU-OVERDRIVE/pull/108) | Musique activée par défaut et conservée en jeu |
+| [#109](https://github.com/FFF3347/PAU-OVERDRIVE/pull/109) | Lot A — sols cartoon « wet/wear » sous pluie réelle (validé le 26 décembre 2026) |
+| [#110](https://github.com/FFF3347/PAU-OVERDRIVE/pull/110) | Menu pause plein écran à onglets Carte/Contrôles/Réglages/Sortie, résumé de session, réglages musique/effets/qualité/commandes |
+| [#111](https://github.com/FFF3347/PAU-OVERDRIVE/pull/111) | Soutien PayPal discret dans l'onglet Sortie de la pause (facultatif, jeu gratuit) |
 
 Le prototype géographique dépend encore de services publics et ouverts. Ils ne constituent pas une infrastructure garantie ni une API commerciale gratuite et illimitée. La version desktop actuelle reste connectée pour les fonctions cartographiques dynamiques.
 
@@ -184,7 +190,7 @@ Le bandeau de mission est placé dans le flux normal de l'interface, pas en supe
 
 ## Cache local et mode hors ligne
 
-Sur HTTPS (GitHub Pages) ou localhost, un service worker conserve les fichiers de l'application — cache applicatif `overdrive-app-v23` au 26 décembre 2026 — et met en cache les réponses GET Overpass/IGN/Terrarium pendant 14 jours, dans la limite de 80 réponses. IndexedDB, base historique `pau-overdrive-cache` en version 3, conserve quatre magasins :
+Sur HTTPS (GitHub Pages) ou localhost, un service worker conserve les fichiers de l'application — cache applicatif `overdrive-app-v25` au 28 décembre 2026 — et met en cache les réponses GET Overpass/IGN/Terrarium pendant 14 jours, dans la limite de 80 réponses. IndexedDB, base historique `pau-overdrive-cache` en version 3, conserve quatre magasins :
 
 - `maps` : territoires importés, huit récents au maximum ;
 - `tiles` : tuiles streamées, 14 jours, 120 tuiles, environ 40 Mo au total et 3 Mo par tuile au maximum ;
