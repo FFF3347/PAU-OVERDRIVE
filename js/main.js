@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), cv=$('view'), ctx=cv.getContext('2d'), mini=$('mini'), mx=mini.getContext('2d');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y), TAU=Math.PI*2, lerp=(a,b,t)=>a+(b-a)*t, angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,LEVEL_HEIGHT:4.2,structureFromTags:()=>({bridge:false,tunnel:false,covered:false,layer:null,level:0,bridgeType:'',tunnelType:'',maxheight:null}),edgeLevel:e=>e?.level||0,isStructureEdge:()=>false,edgeSurfaceLevel:e=>e?.level||0,pickRoad:(c)=>c?.[0]||null,levelConnectorAllowed:()=>true,junctionLevel:()=>0,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[],normalizeLon:v=>v,lonDelta:(a,b)=>a-b,boundsAroundKm:(lat,lon)=>[lat-.015,lon-.02,lat+.015,lon+.02],boundsSizeKm:()=>({widthKm:3,heightKm:3}),crossesAntimeridian:()=>false,splitBoundsForOverpass:b=>[b],parsePlaceResult:()=>null,placeKey:()=>'',upsertRecentPlace:(l,x)=>[x],toggleFavoritePlace:(l,x)=>[x],approxTimezoneForLon:()=>'Etc/GMT',tileCacheKey:b=>'tile:'+b.join(','),pruneTileEntries:()=>[],buildingStyle:()=>({type:'yes',seed:1,levels:0,roofLevels:0,roofShape:'flat',roofMaterial:'gravel',facadeMaterial:'plaster',facadeColor:'#c9b8a3',roofColor:'#8b8b84',groundUse:'residential',litRatio:.5}),sunVector:()=>({x:.4,y:.6,z:.6,elevation:.6,isDay:true,dusk:false}),faceShade:()=>1,roofPlan:()=>({kind:'flat',ridge:null}),buildingVolumes:(poly)=>({volumes:[{corners:poly,center:{x:0,y:0},axis:{x:1,y:0},along:5,across:5,kind:'flat',area:1,ridge:[{x:0,y:0},{x:0,y:0}]}],simplified:poly,coverage:1}),roofMesh:(poly)=>({kind:'flat',outline:poly,faces:[{pts:poly.map(p=>({x:p.x,y:p.y,h:0}))}],creases:[],boundary:[],apex:null,axis:{x:1,y:0},across:0,coverage:1}),offsetPolygon:(poly)=>poly,buildingLOD:()=>1,shadeHex:(c)=>c,hash01:()=>.5,ignBuildingsToElements:()=>[],mergeIgnBuildings:(o)=>o||[],TERRAIN_N:17,makeTerrainGrid:()=>null,sampleTerrainGrid:()=>null,terrainGradient:()=>({gx:0,gy:0,grade:0}),slopeAlong:()=>0,buildingBaseElevation:()=>({base:0,floor:0,min:0,max:0,drop:0}),terrariumHeight:(r,g,b)=>r*256+g+b/256-32768,slippyTile:()=>({z:14,x:0,y:0}),mercatorPixel:()=>({x:0,y:0}),worldToLatLon:(o,x,y)=>({lat:o.lat-y/111320,lon:o.lon}),terrainTileCacheKey:()=>'terrain',poiWeight:()=>0,poiKind:()=>'amenity',densityScore:()=>({ped:.2,traffic:.2,label:'quartier habité'}),activityFactor:()=>({ped:.6,traffic:.6}),streetLifeSetting:v=>['off','calme','normale','animee'].includes(v)?v:'normale',streetLifeTargets:()=>({pedestrians:0,traffic:6}),trafficSpeedForEdge:()=>8,crossingClear:()=>true,pedestrianThreat:()=>null,weatherSetting:v=>['real','soleil','pluie','neige','brouillard','nuit'].includes(v)?v:'real',seasonFor:()=>({key:'ete',label:'été',grass:'#71836a',park:'#63865a',forest:'#315b3d',tree:'#3e7a45',leafFall:0,bare:0,flowers:0}),dayOfYearFromISO:()=>null,weatherStateFromCurrent:()=>({kind:'clear',label:'Ciel dégagé',icon:'☀️',temp:20,intensity:0,cloudCover:0,wetness:0,snowCover:0,iceRisk:0,grip:1,isDay:true,season:{key:'ete',label:'été',grass:'#71836a',park:'#63865a',forest:'#315b3d',tree:'#3e7a45',leafFall:0,bare:0,flowers:0}}),weatherParticleBudget:()=>0,forcedWeatherState:()=>null,groundSurfaceStyle:()=>({wet:0,snow:0,ice:0,raining:false,road:'#364448',shoulder:'#c2bbab',sidewalk:'#d8cfba',groundShade:1,parkShade:1,sheenAlpha:0,puddleAlpha:0,rippleAlpha:0,wearAlpha:.16,patchAlpha:.12,markingAlpha:.88,label:'sol sec'}),driveStep:(st)=>({a:st.a,vx:st.vx||0,vy:st.vy||0,v:st.v||0,speed:Math.abs(st.v||0),slip:0,drifting:false,boosting:false,boost:st.boost||0,boostGain:0,dx:(st.vx||0)/60,dy:(st.vy||0)/60})};
+const World=window.OverdriveWorld||{streetLabel:e=>e?.name||e?.ref||'',truncateLabel:(t,m)=>String(t||'').slice(0,m||28),selectStreetSigns:()=>[],drivingSideForCountry:()=>'right',parseOneway:()=>0,allowedDirections:e=>e?[[e.a,e.b],[e.b,e.a]]:[],trafficOffsetSign:()=>1,LEVEL_HEIGHT:4.2,structureFromTags:()=>({bridge:false,tunnel:false,covered:false,layer:null,level:0,bridgeType:'',tunnelType:'',maxheight:null}),edgeLevel:e=>e?.level||0,isStructureEdge:()=>false,edgeSurfaceLevel:e=>e?.level||0,pickRoad:(c)=>c?.[0]||null,levelConnectorAllowed:()=>true,junctionLevel:()=>0,TILE_SIZE:1000,desiredTiles:()=>[],tileGeoBounds:()=>null,tilesIntersecting:()=>[],evictionCandidates:()=>[],normalizeLon:v=>v,lonDelta:(a,b)=>a-b,boundsAroundKm:(lat,lon)=>[lat-.015,lon-.02,lat+.015,lon+.02],boundsSizeKm:()=>({widthKm:3,heightKm:3}),crossesAntimeridian:()=>false,splitBoundsForOverpass:b=>[b],parsePlaceResult:()=>null,placeKey:()=>'',upsertRecentPlace:(l,x)=>[x],toggleFavoritePlace:(l,x)=>[x],approxTimezoneForLon:()=>'Etc/GMT',tileCacheKey:b=>'tile:'+b.join(','),pruneTileEntries:()=>[],buildingStyle:()=>({type:'yes',seed:1,levels:0,roofLevels:0,roofShape:'flat',roofMaterial:'gravel',facadeMaterial:'plaster',facadeColor:'#c9b8a3',roofColor:'#8b8b84',groundUse:'residential',litRatio:.5}),sunVector:()=>({x:.4,y:.6,z:.6,elevation:.6,isDay:true,dusk:false}),faceShade:()=>1,roofPlan:()=>({kind:'flat',ridge:null}),buildingVolumes:(poly)=>({volumes:[{corners:poly,center:{x:0,y:0},axis:{x:1,y:0},along:5,across:5,kind:'flat',area:1,ridge:[{x:0,y:0},{x:0,y:0}]}],simplified:poly,coverage:1}),roofMesh:(poly)=>({kind:'flat',outline:poly,faces:[{pts:poly.map(p=>({x:p.x,y:p.y,h:0}))}],creases:[],boundary:[],apex:null,axis:{x:1,y:0},across:0,coverage:1}),offsetPolygon:(poly)=>poly,buildingLOD:()=>1,shadeHex:(c)=>c,hash01:()=>.5,ignRoofMeasure:()=>({eavesHeight:0,roofHeight:null,ridgeHeight:null,measured:false}),ignBuildingsToElements:()=>[],mergeIgnBuildings:(o)=>o||[],TERRAIN_N:17,makeTerrainGrid:()=>null,sampleTerrainGrid:()=>null,terrainGradient:()=>({gx:0,gy:0,grade:0}),slopeAlong:()=>0,buildingBaseElevation:()=>({base:0,floor:0,min:0,max:0,drop:0}),terrariumHeight:(r,g,b)=>r*256+g+b/256-32768,slippyTile:()=>({z:14,x:0,y:0}),mercatorPixel:()=>({x:0,y:0}),worldToLatLon:(o,x,y)=>({lat:o.lat-y/111320,lon:o.lon}),terrainTileCacheKey:()=>'terrain',poiWeight:()=>0,poiKind:()=>'amenity',densityScore:()=>({ped:.2,traffic:.2,label:'quartier habité'}),activityFactor:()=>({ped:.6,traffic:.6}),streetLifeSetting:v=>['off','calme','normale','animee'].includes(v)?v:'normale',streetLifeTargets:()=>({pedestrians:0,traffic:6}),trafficSpeedForEdge:()=>8,crossingClear:()=>true,pedestrianThreat:()=>null,weatherSetting:v=>['real','soleil','pluie','neige','brouillard','nuit'].includes(v)?v:'real',seasonFor:()=>({key:'ete',label:'été',grass:'#71836a',park:'#63865a',forest:'#315b3d',tree:'#3e7a45',leafFall:0,bare:0,flowers:0}),dayOfYearFromISO:()=>null,weatherStateFromCurrent:()=>({kind:'clear',label:'Ciel dégagé',icon:'☀️',temp:20,intensity:0,cloudCover:0,wetness:0,snowCover:0,iceRisk:0,grip:1,isDay:true,season:{key:'ete',label:'été',grass:'#71836a',park:'#63865a',forest:'#315b3d',tree:'#3e7a45',leafFall:0,bare:0,flowers:0}}),weatherParticleBudget:()=>0,forcedWeatherState:()=>null,groundSurfaceStyle:()=>({wet:0,snow:0,ice:0,raining:false,road:'#364448',shoulder:'#c2bbab',sidewalk:'#d8cfba',groundShade:1,parkShade:1,sheenAlpha:0,puddleAlpha:0,rippleAlpha:0,wearAlpha:.16,patchAlpha:.12,markingAlpha:.88,label:'sol sec'}),driveStep:(st)=>({a:st.a,vx:st.vx||0,vy:st.vy||0,v:st.v||0,speed:Math.abs(st.v||0),slip:0,drifting:false,boosting:false,boost:st.boost||0,boostGain:0,dx:(st.vx||0)/60,dy:(st.vy||0)/60})};
 let territoryConfig=null;let pendingCountryCode='';let pendingPlace=null;let autoPlayPlace=null;let autoPlayPau=false;let territoryLocalHour=null,clockTerritoryId='';
 function territoryBounds(){const b=territoryConfig?.bounds;if(!b||![b.south,b.west,b.north,b.east].every(Number.isFinite)||b.south>=b.north||b.west>=b.east)throw Error('Manifeste territorial invalide : emprise absente ou incorrecte');return[b.south,b.west,b.north,b.east]}
 async function loadTerritoryConfig(){const response=await fetch('./data/territories/pau.json',{cache:'no-store',headers:{Accept:'application/json'}});if(!response.ok)throw Error('Manifeste territorial indisponible (HTTP '+response.status+')');const config=await response.json();if(config.schemaVersion!==1||!config.id||!config.displayName||!config.center||!Number.isFinite(config.center.latitude)||!Number.isFinite(config.center.longitude)||!config.spawn||!Number.isFinite(config.spawn.latitude)||!Number.isFinite(config.spawn.longitude)||!config.data?.roads||!config.data?.buildings)throw Error('Manifeste territorial incomplet');territoryConfig=config;territoryBounds();const lat=$('lat'),lon=$('lon'),load=$('load');if(lat)lat.value=String(config.center.latitude);if(lon)lon.value=String(config.center.longitude);document.title=config.displayName+' — WORLD OVERDRIVE';const label=$('citylabel');if(label)label.textContent=config.displayName.toLocaleUpperCase('fr-FR');return config}let seed=71;function rand(){seed=(Math.imul(seed,1664525)+1013904223)|0;return (seed>>>0)/4294967296}function pick(a){return a[Math.floor(rand()*a.length)]}
@@ -401,8 +401,16 @@ function building(m,poly,h=8,tile=null,tags=null){
   const plan=World.roofPlan(poly,style.roofShape);
   // Hauteur de toit proportionnée à la largeur (~32° de pente, cartoon
   // lisible) plutôt qu'un forfait : la pente doit se voir.
-  const roofH=plan.kind==='flat'?0:clamp(style.roofHeight||(style.roofLevels?style.roofLevels*2.6:Math.max(1.7,(plan.across||3)*.62)),1.4,6.5);
-  const footprintArea=Math.abs(signedArea/2);let b={poly,h:height,levels,roofH,tile,area:footprintArea,floorArea:footprintArea*levels,...bb,style,color:style.facadeColor,roof:style.roofColor,plan,source:tags?.['source:building']||'OpenStreetMap',ignId:tags?.['ign:cleabs']||null};
+  // Toit BD TOPO mesuré (égout→faîtage) : hauteur respectée telle quelle,
+  // bornée seulement contre l'aberration. Faîtage inconnu côté IGN : le
+  // toit généré tient DANS la hauteur d'égout (concept Isard), les murs
+  // descendent d'autant au lieu d'empiler un toit inventé sur la mesure.
+  const ignSource=tags?.['source:building']==='IGN BD TOPO';
+  const roofMeasured=!!style.roofMeasured&&style.roofHeight>=.5;
+  const generatedRoofH=clamp(style.roofLevels?style.roofLevels*2.6:Math.max(1.7,(plan.across||3)*.62),1.4,6.5);
+  const roofH=plan.kind==='flat'?0:roofMeasured?clamp(style.roofHeight,.5,12):generatedRoofH;
+  const wallH=ignSource&&!roofMeasured&&plan.kind!=='flat'?Math.max(2.4,height-Math.min(roofH,height/2)):height;
+  const footprintArea=Math.abs(signedArea/2);let b={poly,h:height,wallH,roofMeasured,levels,roofH,tile,area:footprintArea,floorArea:footprintArea*levels,...bb,style,color:style.facadeColor,roof:style.roofColor,plan,source:tags?.['source:building']||'OpenStreetMap',ignId:tags?.['ign:cleabs']||null};
   m.buildings.push(b);
 }
 function index(m){m.bounds={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};m.grid=new Map();m.edgeGrid=new Map();m.nodeMap=new Map();m.edgeKeys=new Set(m.edges.map(e=>(e.a<e.b?e.a+':'+e.b:e.b+':'+e.a)+':'+(e.level||0)+(e.bridge?'b':e.tunnel?'t':'')));m.nodes.forEach((n,i)=>{const k=nodeKey(n.x,n.y,n.level||0);if(!m.nodeMap.has(k))m.nodeMap.set(k,i)});for(const n of m.nodes){n.links=[];n.pedEdges=[]}for(const e of m.edges){if(e.oneway>=0)m.nodes[e.a].links.push({to:e.b,e});if(e.oneway<=0)m.nodes[e.b].links.push({to:e.a,e});m.nodes[e.a].pedEdges.push(e);m.nodes[e.b].pedEdges.push(e)}connectLevelNodes(m);m._densityCache=new Map();m._densityVersion=(m._densityVersion||0)+1;let B=m.bounds;for(let n of m.nodes){B.minX=Math.min(B.minX,n.x);B.maxX=Math.max(B.maxX,n.x);B.minY=Math.min(B.minY,n.y);B.maxY=Math.max(B.maxY,n.y)}const add=(grid,obj,b)=>{for(let x=Math.floor(b.minX/64);x<=Math.floor(b.maxX/64);x++)for(let y=Math.floor(b.minY/64);y<=Math.floor(b.maxY/64);y++){let k=x+','+y;if(!grid.has(k))grid.set(k,[]);grid.get(k).push(obj)}};for(let b of m.buildings)add(m.grid,b,b);for(let e of m.edges)add(m.edgeGrid,e,{minX:Math.min(e.A.x,e.B.x)-15,maxX:Math.max(e.A.x,e.B.x)+15,minY:Math.min(e.A.y,e.B.y)-15,maxY:Math.max(e.A.y,e.B.y)+15});if(!m.edges.length)throw Error('Aucune route exploitable.');return m}
@@ -1528,8 +1536,13 @@ function drawBuilding(b) {
       ridge: [{ x: cx, y: cy }, { x: cx, y: cy }]
     }];
     for (const vol of b._volumes) {
+      // Mesuré BD TOPO : même faîtage pour chaque volume, sans plancher.
+      // Généré IGN sans faîtage : contenu dans la hauteur d'égout.
       vol.roofH = vol.kind === 'flat' ? 0
-        : clamp(st.roofHeight || (st.roofLevels ? st.roofLevels * 2.6 : Math.max(1.7, vol.across * .62)), 1.4, 6.5);
+        : b.roofMeasured ? clamp(st.roofHeight, .5, 12)
+        : clamp(st.roofLevels ? st.roofLevels * 2.6 : Math.max(1.7, vol.across * .62), 1.4, 6.5);
+      if (!b.roofMeasured && b.source === 'IGN BD TOPO' && b.wallH && b.wallH < b.h && vol.kind !== 'flat')
+        vol.roofH = Math.min(vol.roofH, Math.max(.8, b.h - (b.wallH || b.h)));
     }
   }
   // Ombre portée directionnelle sur l'empreinte réelle + contact au sol.
@@ -1549,9 +1562,10 @@ function drawBuilding(b) {
   volumes.forEach((vol, index) => drawVolume(b, vol, st, sun, lod, night, index === volumes.length - 1, pose));
 }
 function drawVolume(b, vol, st, sun, lod, night, isMain, pose) {
+  const wallH = b.wallH || b.h;
   const polyPts = vol.corners;
   const ground = polyPts.map(p => project(p, 0, pose.base));
-  const eave = polyPts.map(p => project(p, b.h, pose.floor));
+  const eave = polyPts.map(p => project(p, wallH, pose.floor));
   const centScreen = project(vol.center);
   let doorEdge = -1;
   if (isMain) {
@@ -1569,11 +1583,11 @@ function drawVolume(b, vol, st, sun, lod, night, isMain, pose) {
     if (lod >= 1) shadeOverlay(face, shade);
     const midScreen = { x: (ground[i].x + ground[j].x) / 2, y: (ground[i].y + ground[j].y) / 2 };
     if (midScreen.y < centScreen.y - 3 || lod === 0) continue;
-    poly(facadeQuad(a, c, 0, 1, 0, Math.min(1.2, b.h * .16), pose.floor), 'rgba(10,18,16,.20)');
+    poly(facadeQuad(a, c, 0, 1, 0, Math.min(1.2, wallH * .16), pose.floor), 'rgba(10,18,16,.20)');
     const floors = Math.min(b.levels, 11);
     const glassColor = World.shadeHex('#39545e', .75 + shade * .35);
     const shutterColor = pickStableColor(st.seed);
-    const floorH = b.h / Math.max(1, b.levels);
+    const floorH = wallH / Math.max(1, b.levels);
     let cols = clamp(Math.floor(len / 4.1), 1, 12);
     const cap = lod === 2 ? 48 : 22;
     if (cols * floors > cap) cols = Math.max(1, Math.floor(cap / floors));
@@ -1611,14 +1625,14 @@ function drawVolume(b, vol, st, sun, lod, night, isMain, pose) {
     polyBatch(shutters, shutterColor);
     if (lod === 2 && i === doorEdge) {
       if (st.groundUse === 'shop' || st.groundUse === 'amenity' || st.groundUse === 'commercial') {
-        poly(facadeQuad(a, c, .08, .92, .25, Math.min(2.7, b.h * .8), pose.floor), night ? '#ffe3a1' : '#7fa8b5', 'rgba(24,38,42,.8)', 1);
-        for (let k = 1; k < 5; k++) poly(facadeQuad(a, c, .08 + k * .168, .085 + k * .168, .25, Math.min(2.7, b.h * .8), pose.floor), 'rgba(24,38,42,.7)');
-        const awnH = Math.min(3.05, b.h * .88);
+        poly(facadeQuad(a, c, .08, .92, .25, Math.min(2.7, wallH * .8), pose.floor), night ? '#ffe3a1' : '#7fa8b5', 'rgba(24,38,42,.8)', 1);
+        for (let k = 1; k < 5; k++) poly(facadeQuad(a, c, .08 + k * .168, .085 + k * .168, .25, Math.min(2.7, wallH * .8), pose.floor), 'rgba(24,38,42,.7)');
+        const awnH = Math.min(3.05, wallH * .88);
         poly(facadeQuad(a, c, .05, .95, awnH, awnH + .42, pose.floor), pickStableColor(st.seed + 7));
       } else {
-        poly(facadeQuad(a, c, .455, .545, 0, Math.min(2.25, b.h * .72), pose.floor), '#4a3a2c', 'rgba(20,16,12,.8)', .8);
+        poly(facadeQuad(a, c, .455, .545, 0, Math.min(2.25, wallH * .72), pose.floor), '#4a3a2c', 'rgba(20,16,12,.8)', .8);
         if (st.houseLike && len > 10) {
-          poly(facadeQuad(a, c, .68, .94, 0, Math.min(2.35, b.h * .75), pose.floor), '#8d9296', 'rgba(40,48,52,.8)', .8);
+          poly(facadeQuad(a, c, .68, .94, 0, Math.min(2.35, wallH * .75), pose.floor), '#8d9296', 'rgba(40,48,52,.8)', .8);
           for (let k = 1; k < 4; k++) poly(facadeQuad(a, c, .68, .94, k * .55, k * .55 + .06, pose.floor), 'rgba(40,48,52,.55)');
         }
       }
@@ -1632,6 +1646,7 @@ function drawVolume(b, vol, st, sun, lod, night, isMain, pose) {
  * arêtiers, égouts et pignons — aucun trait de triangulation.
  */
 function drawVolumeRoof(b, vol, st, sun, lod, isMain, pose) {
+  const wallH = b.wallH || b.h;
   const roofFill = currentWeather().snowCover > .35 ? '#eef3f2' : lod >= 1 ? (b._roofPattern || (b._roofPattern = materialPattern(st.roofMaterial, st.roofColor))) : st.roofColor;
   const upShade = sun.isDay ? .82 + Math.max(0, sun.z) * .38 : .72;
   const axis = vol.axis, perp = { x: -axis.y, y: axis.x };
@@ -1641,7 +1656,7 @@ function drawVolumeRoof(b, vol, st, sun, lod, isMain, pose) {
       x: vol.center.x + axis.x * (vol.along + over) * alongSign + perp.x * (vol.across + over) * acrossSign,
       y: vol.center.y + axis.y * (vol.along + over) * alongSign + perp.y * (vol.across + over) * acrossSign
     };
-    return project(p, b.h + (lift || 0), pose.floor);
+    return project(p, wallH + (lift || 0), pose.floor);
   };
   const ink = (a, c, width) => {
     ctx.strokeStyle = 'rgba(18,28,34,.92)'; ctx.lineWidth = width; ctx.lineCap = 'round';
@@ -1653,7 +1668,7 @@ function drawVolumeRoof(b, vol, st, sun, lod, isMain, pose) {
     if (lod >= 1) shadeOverlay(eave, upShade);
     const inner = [[-.92, -.92], [.92, -.92], [.92, .92], [-.92, .92]].map(([sa, sc]) => {
       const p = { x: vol.center.x + axis.x * vol.along * sa + perp.x * vol.across * sc, y: vol.center.y + axis.y * vol.along * sa + perp.y * vol.across * sc };
-      return project(p, b.h + .28, pose.floor);
+      return project(p, wallH + .28, pose.floor);
     });
     ctx.beginPath(); inner.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
     ctx.strokeStyle = 'rgba(235,228,210,.55)'; ctx.lineWidth = Math.max(1, z * .35); ctx.stroke();
@@ -1665,7 +1680,7 @@ function drawVolumeRoof(b, vol, st, sun, lod, isMain, pose) {
   const ridgePt = sign => project({
     x: vol.center.x + axis.x * ridgeHalf * sign,
     y: vol.center.y + axis.y * ridgeHalf * sign
-  }, b.h + roofH, pose.floor);
+  }, wallH + roofH, pose.floor);
   const ridge = [ridgePt(-1), ridgePt(1)];
   const eaves = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
   // Faces : deux grands pans + pignons (2 pans) ou croupes (4 pans),
@@ -1683,9 +1698,9 @@ function drawVolumeRoof(b, vol, st, sun, lod, isMain, pose) {
     // Pignons verticaux couleur façade, sous le débord.
     const gable = sign => {
       const base0 = corner(sign, -1), base1 = corner(sign, 1);
-      const wall0 = project({ x: vol.center.x + axis.x * vol.along * sign - perp.x * vol.across, y: vol.center.y + axis.y * vol.along * sign - perp.y * vol.across }, b.h, pose.floor);
-      const wall1 = project({ x: vol.center.x + axis.x * vol.along * sign + perp.x * vol.across, y: vol.center.y + axis.y * vol.along * sign + perp.y * vol.across }, b.h, pose.floor);
-      const apex = project({ x: vol.center.x + axis.x * vol.along * sign, y: vol.center.y + axis.y * vol.along * sign }, b.h + roofH, pose.floor);
+      const wall0 = project({ x: vol.center.x + axis.x * vol.along * sign - perp.x * vol.across, y: vol.center.y + axis.y * vol.along * sign - perp.y * vol.across }, wallH, pose.floor);
+      const wall1 = project({ x: vol.center.x + axis.x * vol.along * sign + perp.x * vol.across, y: vol.center.y + axis.y * vol.along * sign + perp.y * vol.across }, wallH, pose.floor);
+      const apex = project({ x: vol.center.x + axis.x * vol.along * sign, y: vol.center.y + axis.y * vol.along * sign }, wallH + roofH, pose.floor);
       addFace([wall0, wall1, apex], { x: axis.x * sign, y: axis.y * sign }, st.facadeColor);
       return { base0, base1, apex };
     };
@@ -1708,10 +1723,11 @@ function drawVolumeRoof(b, vol, st, sun, lod, isMain, pose) {
   if (lod === 2 && isMain) drawPitchedRoofDetails(b, st, sun, vol, pose);
 }
 function drawFlatRoofDetails(b, st, vol, pose) {
+  const wallH = b.wallH || b.h;
   const seed = st.seed, cx = vol.center.x, cy = vol.center.y;
   const boxAt = (x, y, w, d, h, color) => {
     const pts = [{ x: x - w / 2, y: y - d / 2 }, { x: x + w / 2, y: y - d / 2 }, { x: x + w / 2, y: y + d / 2 }, { x: x - w / 2, y: y + d / 2 }];
-    const ground = pts.map(p => project(p, b.h, pose.floor)), top = pts.map(p => project(p, b.h + h, pose.floor));
+    const ground = pts.map(p => project(p, wallH, pose.floor)), top = pts.map(p => project(p, wallH + h, pose.floor));
     for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; poly([ground[i], ground[j], top[j], top[i]], World.shadeHex(color, i % 2 ? .78 : .95)); }
     poly(top, World.shadeHex(color, 1.12), 'rgba(30,38,40,.5)', .7);
   };
@@ -1719,7 +1735,7 @@ function drawFlatRoofDetails(b, st, vol, pose) {
   if (seeded01(seed, 1051) < .5) {
     const w = Math.min(7, vol.along * .9), d = Math.min(4, vol.across * .8);
     const pts = [{ x: cx - w / 2, y: cy + d / 2 }, { x: cx + w / 2, y: cy + d / 2 }, { x: cx + w / 2, y: cy - d / 2 }, { x: cx - w / 2, y: cy - d / 2 }]
-      .map(p => project(p, b.h + .45, pose.floor));
+      .map(p => project(p, wallH + .45, pose.floor));
     poly(pts, '#274b6e', 'rgba(180,215,240,.7)', 1);
   }
   if (st.houseLike || seeded01(seed, 1068) < .4) boxAt(cx + vol.along * .45, cy - vol.across * .4, .8, .8, 1.5, '#96604c');
@@ -1730,7 +1746,7 @@ function drawPitchedRoofDetails(b, st, sun, vol, pose) {
   const ridgeHalf = vol.kind === 'hipped' ? Math.max(0, vol.along - vol.across) : vol.along * .8;
   const ridgeAt = t => ({ x: vol.center.x + axis.x * ridgeHalf * (t * 2 - 1), y: vol.center.y + axis.y * ridgeHalf * (t * 2 - 1) });
   if (st.houseLike || seeded01(seed, 1068) < .55) {
-    const c = ridgeAt(.72), base = b.h + vol.roofH;
+    const c = ridgeAt(.72), base = (b.wallH || b.h) + vol.roofH;
     const pts = [{ x: c.x - .4, y: c.y - .4 }, { x: c.x + .4, y: c.y - .4 }, { x: c.x + .4, y: c.y + .4 }, { x: c.x - .4, y: c.y + .4 }];
     const ground = pts.map(p => project(p, base - .5, pose.floor)), top = pts.map(p => project(p, base + 1.15, pose.floor));
     for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; poly([ground[i], ground[j], top[j], top[i]], World.shadeHex('#96604c', i % 2 ? .75 : .95)); }
@@ -1739,7 +1755,7 @@ function drawPitchedRoofDetails(b, st, sun, vol, pose) {
   const slopeQuad = (side, t0, t1, f0, f1, lift) => {
     const at = (t, f) => {
       const r = ridgeAt(t);
-      return project({ x: r.x + perp.x * side * vol.across * f, y: r.y + perp.y * side * vol.across * f }, b.h + vol.roofH * (1 - f) + lift, pose.floor);
+      return project({ x: r.x + perp.x * side * vol.across * f, y: r.y + perp.y * side * vol.across * f }, (b.wallH || b.h) + vol.roofH * (1 - f) + lift, pose.floor);
     };
     return [at(t0, f0), at(t1, f0), at(t1, f1), at(t0, f1)];
   };
@@ -2557,7 +2573,7 @@ function minimap(){let B=map.bounds;const spanX=B.maxX-B.minX,spanY=B.maxY-B.min
 function hud(){sessionTopKmh=Math.max(sessionTopKmh,Math.abs(player.v)*3.6);$('cash').textContent=save.cash;$('heat').textContent='★'.repeat(heat)+'☆'.repeat(5-heat);$('speed').textContent=Math.round(Math.abs(player.v)*3.6);$('carname').textContent=cars[save.car].name;$('hp').style.width=player.hp+'%';$('hp').style.background=player.hp<30?'#fb795a':'#6cf2d5';$('damage').textContent=Math.round(player.hp)+'%';$('nitro').style.width=player.boost+'%';$('nitro').style.background=player.boosting?'#fff3b0':player.drifting?'#ffb45a':'#ffc66e';const boostLabel=$('boostlabel');if(boostLabel)boostLabel.textContent=player.boosting?'BOOST ⚡⚡':player.drifting?(player.assistDrift?'DÉRIVE ASSISTÉE +BOOST':'DÉRIVE +BOOST'):(touchBoostLatch?'BOOST VERROUILLÉ ⚡':'BOOST ⚡');document.querySelectorAll('[data-key]').forEach(b=>b.classList.toggle('active',!!keys[b.dataset.key]||(b.dataset.key==='boost'&&(!!player.boosting||touchBoostLatch))||(b.dataset.key==='hand'&&!!player.drifting)));$('clock').textContent=String(Math.floor(clock)).padStart(2,'0')+':'+String(Math.floor(clock%1*60)).padStart(2,'0');{const ws=currentWeather(),forced=World.weatherSetting(save.weather)!=='real';$('weatherstatus').textContent=ws.icon+' '+(ws.temp==null?ws.label:Math.round(ws.temp)+'°C · '+ws.label)+(forced?' (forcée)':'')+(ws.season?' · '+ws.season.label:'')+' · '+World.groundSurfaceStyle(ws).label;}let road=roadAt(player,{level:player.level||0,heading:player.a,speed:Math.abs(player.v),edge:player.road});const streetEl=$('streetlabel');if(streetEl){const elev=terrainElevationAt(player);const gradePct=Math.round((player.grade||0)*100);
 streetEl.textContent=(World.streetLabel(road)?'📍 '+World.streetLabel(road):'')+(road?.bridge&&(player.level||0)>.45?' · pont':(road?.tunnel||road?.covered)&&(player.level||0)<-.45?' · tunnel':'')+
 (elev!=null?' · ⛰ '+Math.round(elev+(player.level||0)*World.LEVEL_HEIGHT)+' m'+(Math.abs(gradePct)>=2?' · '+(gradePct>0?'↗ ':'↘ ')+Math.abs(gradePct)+' %':''):'')+
-(World.drivingSideForCountry(territoryConfig?.countryCode)==='left'?' · conduite à gauche':'')+(World.streetLifeSetting(save.streetLife)!=='off'?' · 🚶 '+densityAt(player).label:'');}$('citylabel').textContent=map.name.toUpperCase()+(road?.name?' · '+road.name:'')+(map.buildings.length?' · '+map.buildings.length.toLocaleString('fr-FR')+' BÂT.':'');$('mapcredit').textContent=map.source==='osm'?((map.buildingSource==='IGN BD TOPO'?'© OPENSTREETMAP · © IGN BD TOPO':'© OPENSTREETMAP CONTRIBUTORS')+terrainSourceLabel()+' · MÉTÉO OPEN-METEO CC BY 4.0'):'CARTE FICTIVE';const missionEl=$('mission');if(mission){missionEl.textContent=objectiveText();missionEl.style.display='block'}else{missionEl.textContent='';missionEl.style.display='none'}}
+(World.drivingSideForCountry(territoryConfig?.countryCode)==='left'?' · conduite à gauche':'')+(World.streetLifeSetting(save.streetLife)!=='off'?' · 🚶 '+densityAt(player).label:'');}$('citylabel').textContent=map.name.toUpperCase()+(road?.name?' · '+road.name:'')+(map.buildings.length?' · '+map.buildings.length.toLocaleString('fr-FR')+' BÂT.':'');$('mapcredit').textContent=map.source==='osm'?((map.buildingSource==='IGN BD TOPO'?'© OPENSTREETMAP · BÂTIMENTS © IGN – BD TOPO®, LICENCE OUVERTE ETALAB 2.0, EXTRACTION DU '+new Date().toLocaleDateString('fr-FR'):'© OPENSTREETMAP CONTRIBUTORS')+terrainSourceLabel()+' · MÉTÉO OPEN-METEO CC BY 4.0'):'CARTE FICTIVE';const missionEl=$('mission');if(mission){missionEl.textContent=objectiveText();missionEl.style.display='block'}else{missionEl.textContent='';missionEl.style.display='none'}}
 let gamepadStartWasDown=false;function pollGamepadMenu(){const pads=navigator.getGamepads?.()||[];let startDown=false;for(const pad of pads){if(!pad?.connected)continue;const startButton=pad.buttons?.[9];if(startButton&&(startButton.pressed||startButton.value>.5)){startDown=true;break}}if(startDown&&!gamepadStartWasDown){if(running)openPause();else if(document.body.classList.contains('pause-open'))hide()}gamepadStartWasDown=startDown}function loop(t){pollGamepadMenu();let dt=Math.min(.20,(t-last)/1000||0);last=t;if(document.hidden){fpsWindowStart=0;fpsFrames=0}else{if(!fpsWindowStart)fpsWindowStart=t;fpsFrames++;const windowMs=t-fpsWindowStart;if(windowMs>=500){const measured=fpsFrames*1000/windowMs;fpsValue=fpsValue?lerp(fpsValue,measured,.35):measured;fpsFrames=0;fpsWindowStart=t;const label=$('fps');if(label)label.textContent='FPS '+Math.round(fpsValue)+' · '+Math.round(adaptiveScale*100)+'%';}if(save.quality!=='auto'){if(t-adaptiveTimer>=2000){adaptiveTimer=t;applyQuality()}}else if(t-adaptiveTimer>=2000&&fpsValue){adaptiveTimer=t;let next=adaptiveScale;if(fpsValue<48)next=Math.max(.55,adaptiveScale-.12);else if(fpsValue>57)next=Math.min(1,adaptiveScale+.06);if(next!==adaptiveScale){adaptiveScale=next;applyRenderResolution();}}}if(running){for(let remaining=dt;remaining>0&&running;remaining-=.025)step(Math.min(.025,remaining));if(toastTime>0){toastTime-=dt;if(toastTime<=0)$('toast').style.display='none'}}else if(volume&&audio)volume.gain.setTargetAtTime(0,audio.currentTime,.1);render();if(!document.body.classList.contains('pause-open'))postProcess(t);if(frame%45===0)updateTerrain();if(frame++%8===0){hud();minimap()}requestAnimationFrame(loop)}let last=0,frame=0;
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))} const modes=[['free','Conduite libre','Explorez à votre rythme'],['courier','Livraison','Récupérez et transportez un colis'],['trial','Chrono','3 points de contrôle'],['pursuit','Survie arcade','60 secondes de poursuite fictive']];
 function show(){running=false;$('overlay').hidden=false;keys={};resetTouch();persist()}
@@ -3314,13 +3330,13 @@ async function loadDefaultTerritory(){const box=territoryBounds(),key=mapCacheKe
 // Ouverte Etalab 2.0, attribution © IGN affichée dans le HUD.
 // En France, ces empreintes mesurées remplacent les bâtiments OSM
 // (routes, noms et commerces restent OSM) ; tout échec retombe sur OSM.
-const IGN_BUILDING_PROPS='cleabs,nature,usage_1,usage_2,construction_legere,nombre_de_logements,nombre_d_etages,materiaux_des_murs,materiaux_de_la_toiture,hauteur,altitude_minimale_toit,altitude_maximale_toit,geometrie';
+const IGN_BUILDING_PROPS='cleabs,nature,usage_1,usage_2,construction_legere,nombre_de_logements,nombre_d_etages,materiaux_des_murs,materiaux_de_la_toiture,hauteur,altitude_minimale_sol,altitude_minimale_toit,altitude_maximale_toit,geometrie';
 function isFranceTerritory(){return String(territoryConfig?.countryCode||'').toUpperCase()==='FR'}
 async function fetchIgnBuildings(box,options={}){
  const pageSize=5000,maxFeatures=options.maxFeatures||40000;
  const features=[],seen=new Set();let start=0,total=Infinity;
  while(features.length<Math.min(total,maxFeatures)){
-  const params=new URLSearchParams({SERVICE:'WFS',VERSION:'2.0.0',REQUEST:'GetFeature',TYPENAMES:'BDTOPO_V3:batiment',SRSNAME:'CRS:84',BBOX:box[1]+','+box[0]+','+box[3]+','+box[2]+',CRS:84',COUNT:String(pageSize),STARTINDEX:String(start),OUTPUTFORMAT:'application/json',PROPERTYNAME:IGN_BUILDING_PROPS});
+  const params=new URLSearchParams({SERVICE:'WFS',VERSION:'2.0.0',REQUEST:'GetFeature',TYPENAMES:'BDTOPO_V3:batiment',SRSNAME:'CRS:84',BBOX:box[1]+','+box[0]+','+box[3]+','+box[2]+',CRS:84',COUNT:String(pageSize),STARTINDEX:String(start),SORTBY:'cleabs',OUTPUTFORMAT:'application/json',PROPERTYNAME:IGN_BUILDING_PROPS});
   const response=await fetch('https://data.geopf.fr/wfs/ows?'+params.toString(),{headers:{Accept:'application/geo+json,application/json'},signal:AbortSignal.timeout(options.timeout||30000),cache:'force-cache'});
   if(!response.ok)throw Error('IGN BD TOPO HTTP '+response.status);
   const json=await response.json();
