@@ -190,7 +190,7 @@ Le bandeau de mission est placé dans le flux normal de l'interface, pas en supe
 
 ## Cache local et mode hors ligne
 
-Sur HTTPS (GitHub Pages) ou localhost, un service worker conserve les fichiers de l'application — cache applicatif `overdrive-app-v25` au 28 décembre 2026 — et met en cache les réponses GET Overpass/IGN/Terrarium pendant 14 jours, dans la limite de 80 réponses. IndexedDB, base historique `pau-overdrive-cache` en version 3, conserve quatre magasins :
+Sur HTTPS (GitHub Pages) ou localhost, un service worker conserve les fichiers de l'application — cache applicatif `overdrive-app-v26` au 28 décembre 2026 — et met en cache les réponses GET Overpass/IGN/Terrarium pendant 14 jours, dans la limite de 80 réponses. IndexedDB, base historique `pau-overdrive-cache` en version 3, conserve quatre magasins :
 
 - `maps` : territoires importés, huit récents au maximum ;
 - `tiles` : tuiles streamées, 14 jours, 120 tuiles, environ 40 Mo au total et 3 Mo par tuile au maximum ;

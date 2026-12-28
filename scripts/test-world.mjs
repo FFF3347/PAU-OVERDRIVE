@@ -98,7 +98,7 @@ assert.equal(World.approxTimezoneForLon(139.7), 'Etc/GMT-9'); // Tokyo
 assert.equal(World.approxTimezoneForLon(-74), 'Etc/GMT+5');   // New York
 
 // Cache tuiles : clé stable, élagage TTL + plafonds
-assert.equal(World.tileCacheKey([43.3, -0.33, 43.31, -0.32]), 'tile2:43.30000,-0.33000,43.31000,-0.32000');
+assert.equal(World.tileCacheKey([43.3, -0.33, 43.31, -0.32]), 'tile3:43.30000,-0.33000,43.31000,-0.32000');
 const now = 100 * 24 * 3600 * 1000;
 const prune = World.pruneTileEntries([
   { key: 'fresh', cachedAt: now - 1000, bytes: 100 },
@@ -290,6 +290,9 @@ assert.deepEqual(World.ignRoofMeasure({ hauteur: 4.1, altitude_minimale_sol: 207
 assert.equal(World.ignRoofMeasure({ hauteur: 5, altitude_minimale_sol: 200, altitude_maximale_toit: 205.2 }).roofHeight, 0.2, 'plat mesuré');
 assert.equal(World.ignRoofMeasure({ hauteur: 5, altitude_minimale_sol: 200, altitude_maximale_toit: 230 }).roofHeight, null, 'faîtage aberrant écarté');
 assert.equal(World.ignRoofMeasure({ hauteur: 5 }).measured, false, 'hauteur seule : toit généré');
+assert.equal(World.ignRoofMeasure({ hauteur: 6, altitude_minimale_sol: 200, altitude_minimale_toit: 0, altitude_maximale_toit: 0 }).roofHeight, null, 'sentinelles 0/0 rejetées');
+assert.equal(World.ignRoofMeasure({ hauteur: 6, altitude_minimale_sol: 200, altitude_minimale_toit: 215, altitude_maximale_toit: 217 }).roofHeight, 11, 'contour incohérent : repli formule sol, pas le contour');
+assert.equal(World.ignRoofMeasure({ hauteur: 6, altitude_minimale_sol: 200, altitude_minimale_toit: 206.2, altitude_maximale_toit: 209 }).eavesHeight, 6, 'hauteur fait foi pour les murs');
 const ignPau = World.ignBuildingTags({ usage_1: 'Résidentiel', hauteur: 4.1, altitude_minimale_sol: 207.2, altitude_maximale_toit: 213.1 });
 assert.equal(ignPau['roof:height'], '1.8');
 assert.equal(ignPau['ign:ridge-height'], '5.9');

@@ -429,7 +429,7 @@
   // ---- Persistance des tuiles streamées ------------------------------------
   // Clé stable par emprise géographique de la tuile (arrondie à ~1 m).
   function tileCacheKey(geoBounds) {
-    return 'tile2:' + geoBounds.map(v => Number(v).toFixed(5)).join(',');
+    return 'tile3:' + geoBounds.map(v => Number(v).toFixed(5)).join(',');
   }
   /*
    * Élagage du cache tuiles : entrées {key,cachedAt,bytes}. Renvoie les clés
@@ -565,11 +565,11 @@
     let roofShape = pitchedByDefault ? pitchedShape() : 'flat';
     // Hauteur de toit mesurée (IGN : altitude max-min du toit) : un
     // faîtage net prouve la pente, une différence nulle prouve le plat.
-    const measuredRoofHeight = Number(t['roof:height']) || 0;
+    const measuredRoofHeight = t['roof:height'] != null && t['roof:height'] !== '' && Number.isFinite(Number(t['roof:height'])) ? Number(t['roof:height']) : null;
     // Seuil Isard/BD TOPO : sous 0,5 m d'écart égout→faîtage, toit plat ;
     // au-delà, la pente mesurée fait foi, sans plancher cartoon.
-    if (!t['roof:shape'] && measuredRoofHeight >= .5 && !tower) roofShape = pitchedShape();
-    if (!t['roof:shape'] && t['roof:height'] != null && measuredRoofHeight < .5) roofShape = 'flat';
+    if (!t['roof:shape'] && measuredRoofHeight != null && measuredRoofHeight >= .5 && !tower) roofShape = pitchedShape();
+    if (!t['roof:shape'] && measuredRoofHeight != null && measuredRoofHeight < .5) roofShape = 'flat';
     roofShape = normalizeRoofShape(t['roof:shape'], roofShape);
     // Matériau par défaut selon le lieu : tuiles terre cuite dans le
     // Sud-Ouest (Pau), ardoise au nord/ouest de la France, zinc pour
@@ -610,8 +610,8 @@
       roofColor: parseCssColor(t['roof:colour'] || t['roof:color']) ? 'mapped' : 'generated',
       facadeMaterial: t['building:material'] ? 'mapped' : 'generated',
       roofMaterial: t['roof:material'] ? 'mapped' : 'generated',
-      roofShape: t['roof:shape'] ? 'mapped' : t['roof:height'] != null ? 'measured' : 'generated',
-      roofHeight: t['roof:height'] != null ? 'measured' : 'generated',
+      roofShape: t['roof:shape'] ? 'mapped' : measuredRoofHeight != null ? 'measured' : 'generated',
+      roofHeight: measuredRoofHeight != null ? 'measured' : 'generated',
       levels: levels ? (ign ? 'measured' : 'mapped') : 'estimated',
       height: Number(t.height) ? 'measured' : levels ? 'estimated' : 'generated',
       type: ign && type !== 'yes' ? 'mapped' : type !== 'yes' ? 'mapped' : 'generated',
@@ -622,8 +622,8 @@
       roofShape, roofMaterial, facadeMaterial,
       facadeColor: parseCssColor(t['building:colour'] || t['building:color']) || pickStable(facadePalettes[facadeMaterial] || facadePalettes.plaster, seed + ':facadecolor'),
       roofColor: parseCssColor(t['roof:colour'] || t['roof:color']) || pickStable(roofPalettes[roofMaterial] || roofPalettes.tiles, seed + ':roofcolor'),
-      roofHeight: Math.max(0, Math.min(15, Number(t['roof:height']) || 0)),
-      roofMeasured: t['roof:height'] != null,
+      roofHeight: Math.max(0, Math.min(15, measuredRoofHeight || 0)),
+      roofMeasured: measuredRoofHeight != null,
       groundUse: t.shop ? 'shop' : t.amenity ? 'amenity' : commercial ? 'commercial' : houseLike ? 'house' : 'residential',
       litRatio: .35 + hash01(seed + ':lit') * .4
     };
@@ -1206,13 +1206,18 @@
     const ridgeAlt = num(p.altitude_maximale_toit);
     let eavesHeight = Number.isFinite(hauteur) && hauteur > 0 ? round1(hauteur) : 0;
     let roofHeight = null, ridgeHeight = null;
-    if (Number.isFinite(eaveAlt) && Number.isFinite(ridgeAlt)) {
+    if (Number.isFinite(eaveAlt) && Number.isFinite(ridgeAlt) && !(eaveAlt <= 0 && ridgeAlt <= 0)) {
       const roof = ridgeAlt - eaveAlt;
-      if (roof >= -0.5 && roof <= 15) {
+      // Cohérence du contour : égout dérivé confronté au sol et à hauteur,
+      // sinon contour non-égout ou sentinelle -> repli formule sol ci-dessous.
+      const derivedEaves = Number.isFinite(sol) ? eaveAlt - sol : null;
+      const coherent = derivedEaves == null
+        || (derivedEaves >= 1.5 && derivedEaves <= 90
+          && (!(hauteur > 0) || Math.abs(derivedEaves - hauteur) <= 2.5));
+      if (coherent && roof >= -0.5 && roof <= 15) {
         roofHeight = round1(Math.max(0, roof));
-        if (Number.isFinite(sol)) {
-          const eaves = eaveAlt - sol;
-          if (eaves >= 1.5 && eaves <= 90) eavesHeight = round1(eaves);
+        if (derivedEaves != null) {
+          if (!(hauteur > 0)) eavesHeight = round1(derivedEaves);
           ridgeHeight = round1(ridgeAlt - sol);
         }
       }
