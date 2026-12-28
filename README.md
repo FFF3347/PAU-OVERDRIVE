@@ -14,7 +14,7 @@ Le dépôt GitHub et l'URL GitHub Pages conservent pour l'instant leur nom histo
 |---|---|---|
 | Web | Navigateur, hébergement GitHub Pages | Disponible |
 | Web autonome | Serveur statique personnel ou autre hébergeur | Compatible : servir la racine du dépôt ; validation sur hébergement tiers à faire |
-| Téléphone / tablette | Navigateur mobile, interface tactile | Fonctionnel et testé sur iPhone, y compris adresse mondiale, bâtiments IGN et conduite à deux pouces |
+| Téléphone / tablette | Navigateur mobile, interface tactile | Fonctionnel et testé en mobilité (tactile), y compris adresse mondiale, bâtiments IGN et conduite à deux pouces |
 | PC Windows | Exécutable portable x64 (Electron) | Prototype généré par GitHub Actions, non signé et non testé sur un poste utilisateur |
 | macOS | Application desktop Electron | Configuration présente, non construite ni testée sur Mac |
 | Application mobile installable | PWA, puis wrapper natif si utile | Non implémentée : le service worker accélère les relancements, mais il n'y a pas encore de manifeste PWA ni d'icônes d'installation |
@@ -47,7 +47,7 @@ Le trafic respecte le côté de conduite du pays, les sens uniques OpenStreetMap
 | Boost / dérive au bouton | Boutons **BOOST** et **DÉRIVE** toujours disponibles, mais ils demandent un appui supplémentaire |
 | Pause / caméra | Boutons du HUD |
 
-**Menu pause plein écran** (bouton Ⅱ, Échap ou Start manette) : la scène reste figée derrière un menu à onglets **Carte / Contrôles / Réglages / Sortie**, résumé de session en haut (vitesse et maximum, distance de la session, temps, objectif), actions permanentes en bas avec **Reprendre** mis en avant, recommencer (confirmation en deux taps) et retour menu. Réglages : musique et effets avec volumes séparés, qualité graphique Auto/Haute/Éco, commandes standard ou gaucher (joysticks inversés), caméra, dérive assistée, météo, vie des rues et relief. La carte de pause montre position, objectif, patrouilles, ponts et tunnels.
+**Menu pause plein écran** (bouton Ⅱ, Échap ou Start manette) : la scène reste figée derrière un menu à onglets **Carte / Contrôles / Réglages / Sortie**, résumé de session en haut (vitesse et maximum, distance de la session, temps, objectif), actions permanentes en bas avec **Reprendre** mis en avant, recommencer (confirmation en deux taps) et retour menu. Réglages : musique et effets avec volumes séparés, qualité graphique Auto/Haute/Éco, commandes standard ou gaucher (joysticks inversés), caméra, dérive assistée, météo, vie des rues et relief. La carte de pause montre position, objectif, patrouilles, ponts et tunnels. Dans l'onglet **Sortie**, un bouton discret **❤️ Soutenir via PayPal** permet de soutenir le jeu (nouvel onglet) : facultatif, le jeu reste gratuit.
 
 La dérive est une vraie glisse : le vecteur vitesse est distinct du cap, la voiture avance de travers en gardant l'essentiel de sa vitesse, avec traces de pneus, fumée cartoon et crissement proportionnel. Dériver proprement recharge la jauge de boost. Le boost est autonome, même sans gaz, sauf freinage ou marche arrière ; flammes d'échappement, étincelles, lignes de vitesse, son dédié et bouton/jauge illuminés le rendent lisible. Chaque voiture a son caractère : la RALLY X glisse volontiers, la VOLT S accroche, la NIGHT GT booste fort, les POMPIERS 4x4 restent stables.
 

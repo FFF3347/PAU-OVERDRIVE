@@ -2679,10 +2679,11 @@ function renderPause(tab){
     content='<div class="pause-card"><strong>Session en cours — '+escapeHTML(modeLabel)+'</strong><span>Crédits '+save.cash+' € · distance totale '+save.km.toFixed(1)+' km · sauvegarde locale automatique, rien à enregistrer avant de partir.</span></div>'
     +'<p class="pause-subtitle">Recommencer dans un autre mode</p>'
     +'<div class="cards pause-modes">'+modes.map(m=>'<button class="choice'+(m[0]===mode?' active':'')+'" data-pause-mode="'+m[0]+'"><strong>'+m[1]+'</strong><span>'+m[2]+'</span></button>').join('')+'</div>'
-    +'<div class="pause-actions-grid"><button class="big" id="p-home">🏠 Menu principal<span>Lieu, modes, garage — ta partie reste reprenable</span></button><button class="big" id="p-address2">🔎 Changer de lieu<span>Adresse, favoris, Pau</span></button></div>';
+    +'<div class="pause-actions-grid"><button class="big" id="p-home">🏠 Menu principal<span>Lieu, modes, garage — ta partie reste reprenable</span></button><button class="big" id="p-address2">🔎 Changer de lieu<span>Adresse, favoris, Pau</span></button></div>'
+    +'<div class="pause-card pause-support"><strong>❤️ Le jeu te plaît ?</strong><span>Un petit coup de pouce aide à continuer les évolutions, en mobilité comme sur grand écran.</span><a class="support-btn" href="https://www.paypal.com/qrcodes/managed/1e6bf19e-b7ea-45c5-89d6-62e0c1f92a93?utm_source=consweb_more" target="_blank" rel="noopener noreferrer">❤️ Soutenir via PayPal</a><span class="support-note">Facultatif. Le jeu reste gratuit.</span></div>';
   }
   d.innerHTML='<header class="pause-head">'
-    +'<div class="pause-title"><span class="pause-badge">NOUVEAU · MENU PAUSE</span><h2>PAUSE</h2><p>'+escapeHTML(place)+' · '+escapeHTML(modeLabel)+' · scène figée derrière</p></div>'
+    +'<div class="pause-title"><span class="pause-badge">NOUVEAU · SOUTIEN PAYPAL ❤️</span><h2>PAUSE</h2><p>'+escapeHTML(place)+' · '+escapeHTML(modeLabel)+' · scène figée derrière</p></div>'
     +'<div class="pause-summary" aria-label="Résumé de la session">'
     +'<div class="chip"><small>VITESSE</small><b>'+speedNow+' km/h</b><span>max '+Math.round(sessionTopKmh)+' km/h</span></div>'
     +'<div class="chip"><small>DISTANCE SESSION</small><b>'+sessionKm().toFixed(2)+' km</b><span>total '+save.km.toFixed(1)+' km</span></div>'
